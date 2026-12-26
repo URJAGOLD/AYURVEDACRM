@@ -163,6 +163,15 @@ export default function InvoicePage() {
           <tr><td><span className="b">Amount in Words:</span> {wordsIndian(total)}</td></tr>
         </tbody></table>
 
+        <table><tbody>
+          <tr><td className="sec c">GUARANTEE CARD</td></tr>
+          <tr><td className="small">
+            <span className="b">7 Days Guarantee</span> — Guarantee card saath me milega.<br />
+            Customer: <span className="b">{o.customerName}</span> &nbsp;|&nbsp; Product: <span className="b">{product}</span> &nbsp;|&nbsp; Order No: <span className="b">{orderNo}</span><br />
+            Invoice Date: {invDate} &nbsp;|&nbsp; Contact: {o.contactNumber}
+          </td></tr>
+        </tbody></table>
+
         <table className="foot"><tbody>
           <tr><td>As the main distributor situated in JAIPUR, RAJASTHAN, hence subject to JAIPUR Jurisdiction.</td></tr>
           <tr><td>*Do not pay any extra charges to courier.</td></tr>

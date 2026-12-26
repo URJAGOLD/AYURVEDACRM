@@ -39,6 +39,11 @@ export const PERMISSION_CATALOG: PermissionModule[] = [
     { key: "shiprocket.label", label: "Generate label / manifest" },
     { key: "shiprocket.cancel", label: "Cancel shipment" },
   ]},
+  { module: "indiapost", label: "India Post", permissions: [
+    { key: "indiapost.view", label: "View India Post section & bookings" },
+    { key: "indiapost.book", label: "Book order on India Post (manual barcode / API)" },
+    { key: "indiapost.settings", label: "Manage India Post barcode series & defaults" },
+  ]},
   { module: "masters", label: "Masters (Sources, Dealers, States)", permissions: [
     { key: "masters.view", label: "View masters" },
     { key: "masters.manage", label: "Add / edit masters" },
@@ -66,9 +71,10 @@ export const ROLE_PRESETS: Record<RoleName, PermissionKey[]> = {
     "orders.view","orders.viewAll","orders.create","orders.edit","orders.export","orders.import",
     "orders.assignAgent","orders.assignDealer","orders.changeStatus",
     "shiprocket.book","shiprocket.pickup","shiprocket.track","shiprocket.label","shiprocket.cancel",
+    "indiapost.view","indiapost.book",
     "masters.view","masters.manage","reports.view","whatsapp.view","whatsapp.send",
   ],
-  AGENT: ["orders.view","orders.edit","orders.changeStatus","shiprocket.track","masters.view","whatsapp.view","whatsapp.send"],
+  AGENT: ["orders.view","orders.edit","orders.changeStatus","shiprocket.track","indiapost.view","masters.view","whatsapp.view","whatsapp.send"],
   VIEWER: ["orders.view","orders.viewAll","reports.view","masters.view"],
   DEALER: ["orders.view","orders.edit","orders.changeStatus","shiprocket.track"],
 };

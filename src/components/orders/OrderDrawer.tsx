@@ -146,6 +146,8 @@ export function OrderDrawer({ order, statuses, sources, onClose, onSaved }: Prop
             <button className="btn btn-primary flex-1" disabled={saving} onClick={save}>{saving ? "Saving..." : "Save"}</button>
           </div>
 
+          {isEdit && <IndiaPostPanel orderId={order!.id} suggestedCod={Math.max(0, (Number(order!.totalAmount ?? order!.price) || 0) - (Number(order!.onlinePaid) || 0))} />}
+
           {isEdit && (
             <div className="pt-3 border-t">
               <label className="label">Lead Timeline</label>
@@ -171,4 +173,77 @@ export function OrderDrawer({ order, statuses, sources, onClose, onSaved }: Prop
 }
 function F({ label, children }: { label: string; children: React.ReactNode }) {
   return <div><label className="label">{label}</label>{children}</div>;
+}
+function IndiaPostPanel({ orderId, suggestedCod }: { orderId: number; suggestedCod: number }) {
+  const [booking, setBooking] = useState<any>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [form, setForm] = useState({ service: "Speed Post", weightGrams: 500, lengthCm: 20, breadthCm: 15, heightCm: 10, codAmount: suggestedCod });
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState("");
+  useEffect(() => {
+    api.get("/api/india-post/bookings?orderId=" + orderId)
+      .then((d) => setBooking(d.booking))
+      .catch(() => {})
+      .finally(() => setLoaded(true));
+    api.get("/api/india-post/settings").then((d) => {
+      if (d.config) setForm((f) => ({ ...f, service: d.config.defaultService, weightGrams: d.config.defaultWeightGrams, lengthCm: d.config.defaultLengthCm, breadthCm: d.config.defaultBreadthCm, heightCm: d.config.defaultHeightCm }));
+    }).catch(() => {});
+  }, [orderId]);
+  async function book(mode: string) {
+    setBusy(mode); setMsg("");
+    try {
+      const r = await api.post("/api/india-post/bookings", { orderId, mode, ...form });
+      setBooking(r.booking);
+      setMsg("India Post barcode: " + r.booking.barcode + " (" + r.booking.status + ")");
+    } catch (e: any) { setMsg(e.message); } finally { setBusy(""); }
+  }
+  if (!loaded) return null;
+  return (
+    <div className="pt-3 border-t">
+      <label className="label">India Post</label>
+      {booking && booking.status !== "CANCELLED" ? (
+        <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-sm">
+          <div className="font-mono font-bold">{booking.barcode}</div>
+          <div className="text-xs text-gray-600">{booking.service} · {booking.mode} · {booking.status} · {booking.weightGrams}g · {booking.lengthCm}x{booking.breadthCm}x{booking.heightCm}cm{booking.codAmount ? " · COD Rs " + booking.codAmount : ""}</div>
+          {booking.note && <p className="text-xs text-gray-500 mt-1">{booking.note}</p>}
+          {booking.trackingStatus && <p className="text-xs mt-1">Tracking: {booking.trackingStatus}</p>}
+          <div className="flex gap-2 mt-2">
+            {booking.status === "MANUAL_ALLOCATED" && (
+              <button className="btn btn-primary px-2 py-1 text-xs" disabled={!!busy} onClick={async () => {
+                setBusy("manual-booked"); setMsg("");
+                try { const r = await api.patch ? await api.patch("/api/india-post/bookings", { orderId, action: "manual-booked" }) : null; if (r) { setBooking(r.booking); setMsg("Manual booking complete, order GPO Done"); } }
+                catch (e: any) { setMsg(e.message); } finally { setBusy(""); }
+              }}>{busy === "manual-booked" ? "..." : "Manual Booking Ho Gayi (GPO Done)"}</button>
+            )}
+            <button className="btn btn-ghost px-2 py-1 text-xs" disabled={!!busy} onClick={async () => {
+              setBusy("track"); setMsg("");
+              try { const r = await api.patch("/api/india-post/bookings", { orderId, action: "track" }); setBooking(r.booking); setMsg("Tracking refresh ho gaya"); }
+              catch (e: any) { setMsg(e.message); } finally { setBusy(""); }
+            }}>{busy === "track" ? "..." : "Track Refresh"}</button>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            <select className="input" value={form.service} onChange={(e) => setForm({ ...form, service: e.target.value })}>
+              <option>Speed Post</option><option>Business Parcel</option>
+            </select>
+            <input className="input" type="number" title="Weight (grams)" value={form.weightGrams} onChange={(e) => setForm({ ...form, weightGrams: Number(e.target.value) })} />
+            <input className="input" type="number" title="COD amount (Rs)" placeholder="COD Rs" value={form.codAmount || ""} onChange={(e) => setForm({ ...form, codAmount: Number(e.target.value) })} />
+            <div className="flex gap-1">
+              <input className="input px-1" type="number" title="Length cm" value={form.lengthCm} onChange={(e) => setForm({ ...form, lengthCm: Number(e.target.value) })} />
+              <input className="input px-1" type="number" title="Breadth cm" value={form.breadthCm} onChange={(e) => setForm({ ...form, breadthCm: Number(e.target.value) })} />
+              <input className="input px-1" type="number" title="Height cm" value={form.heightCm} onChange={(e) => setForm({ ...form, heightCm: Number(e.target.value) })} />
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <button className="btn btn-primary flex-1" disabled={!!busy} onClick={() => book("manual")}>{busy === "manual" ? "Booking..." : "Book India Post (Manual Barcode)"}</button>
+            <button className="btn btn-ghost" disabled={!!busy} onClick={() => book("api")}>{busy === "api" ? "..." : "API Booking"}</button>
+          </div>
+          <p className="text-[11px] text-gray-400">Weight grams me, size cm me (L x B x H). API booking contract activation ke baad chalegi; manual barcode abhi milega.</p>
+        </div>
+      )}
+      {msg && <p className="text-xs mt-2 text-brand-dark">{msg}</p>}
+    </div>
+  );
 }

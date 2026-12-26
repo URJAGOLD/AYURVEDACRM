@@ -17,6 +17,7 @@ model User {
   role          String    @default("AGENT")
   permissions   String    @default("{}")
   isActive      Boolean   @default(true)
+  isHidden      Boolean   @default(false)
   mustChangePw  Boolean   @default(false)
   lastLoginAt   DateTime?
   createdById   Int?
@@ -63,13 +64,13 @@ model Order {
   remark            String?
   followUpDate      DateTime?
   leadOwnerId       Int?
-  leadOwner         User?     @relation("LeadOwner", fields: [leadOwnerId], references: [id])
+  leadOwner         User?     @relation("LeadOwner", fields: [leadOwnerId], references: [id], onDelete: SetNull)
   agentAssignDate   DateTime?
   dealerId          Int?
   dealer            Dealer?   @relation(fields: [dealerId], references: [id])
   dealerAssignDate  DateTime?
   zmId              Int?
-  zoneManager       User?     @relation("ZoneManager", fields: [zmId], references: [id])
+  zoneManager       User?     @relation("ZoneManager", fields: [zmId], references: [id], onDelete: SetNull)
   shiprocketOrderId String?
   shipmentId        String?
   awbCode           String?
@@ -87,6 +88,7 @@ model Order {
   district          District? @relation(fields: [districtId], references: [id])
   history           OrderHistory[]
   statusActivity    OrderStatusActivity[]
+  indiaPostBooking  IndiaPostBooking?
   isDeleted         Boolean   @default(false)
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
@@ -112,7 +114,7 @@ model OrderHistory {
   remark       String?
   followUpDate DateTime?
   addedById    Int?
-  addedBy      User?     @relation(fields: [addedById], references: [id])
+  addedBy      User?     @relation(fields: [addedById], references: [id], onDelete: SetNull)
   createdAt    DateTime  @default(now())
 
   @@index([orderId])
@@ -155,7 +157,7 @@ model Source {
 model AuditLog {
   id         Int      @id @default(autoincrement())
   userId     Int?
-  user       User?    @relation(fields: [userId], references: [id])
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
   action     String
   entityType String?
   entityId   String?
@@ -257,7 +259,7 @@ model OrderStatusActivity {
   newStatus      String
   source         String
   changedById    Int?
-  changedBy      User?    @relation(fields: [changedById], references: [id])
+  changedBy      User?    @relation(fields: [changedById], references: [id], onDelete: SetNull)
   leadOwnerId    Int?
   dealerId       Int?
   changedAt      DateTime @default(now())
@@ -287,5 +289,36 @@ model WhatsAppMessage {
 
   @@index([waContactId])
   @@index([orderId])
+  @@index([createdAt])
+}
+// India Post (ported from original crm.amritayurveda.shop, 26 Dec 2026).
+// One booking record per order. mode: "manual" (barcode allocated in CRM,
+// parcel booked at post office / India Post portal by hand) or "api"
+// (process-articles API; only attempted when INDIA_POST_* env is configured
+// AND contract activation/whitelist is approved - never faked).
+// status: MANUAL_ALLOCATED | API_BOOKED | API_FAILED | CANCELLED
+model IndiaPostBooking {
+  id             Int      @id @default(autoincrement())
+  orderId        Int      @unique
+  order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  barcode        String   @unique
+  service        String   @default("Speed Post")
+  mode           String   @default("manual")
+  status         String   @default("MANUAL_ALLOCATED")
+  weightGrams    Int      @default(500)
+  lengthCm       Int      @default(20)
+  breadthCm      Int      @default(15)
+  heightCm       Int      @default(10)
+  codAmount      Float    @default(0)
+  tariff         Float?
+  labelUrl       String?
+  trackingStatus String?
+  apiReference   String?
+  note           String?
+  createdById    Int?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([status])
   @@index([createdAt])
 }

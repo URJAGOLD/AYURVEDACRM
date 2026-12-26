@@ -15,6 +15,21 @@ export default function UsersPage() {
   async function load() { try { const d = await api.get("/api/users"); setUsers(d.users); } catch (e: any) { setMsg(e.message); } }
   useEffect(() => { load(); }, []);
 
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  async function deleteInactive(u: UserRow) {
+    if (!window.confirm(
+      "Delete inactive user \"" + u.name + "\" (" + u.email + ", " + u.role + ") permanently?\n\n" +
+      "This entry will be removed from Users & Access and cannot be undone. " +
+      "Their orders and history will stay in the CRM (orders will become unassigned)."
+    )) return;
+    setDeletingId(u.id); setMsg("");
+    try {
+      const r = await api.del("/api/users/" + u.id);
+      setMsg("Deleted " + u.name + (r.ordersUnassigned ? " (" + r.ordersUnassigned + " order(s) unassigned)" : ""));
+      await load();
+    } catch (e: any) { setMsg(e.message); } finally { setDeletingId(null); }
+  }
+
   return (
     <div className="p-6">
       <div className="flex items-center justify-between mb-4">
@@ -35,7 +50,13 @@ export default function UsersPage() {
                 <td className="px-3 py-2 text-gray-600">{u.email}</td>
                 <td className="px-3 py-2"><span className="badge bg-brand-light text-brand-dark">{u.role}</span></td>
                 <td className="px-3 py-2">{u.isActive ? <span className="badge bg-green-100 text-green-700">Active</span> : <span className="badge bg-gray-200 text-gray-600">Inactive</span>}</td>
-                <td className="px-3 py-2 text-right"><button className="btn btn-ghost px-2 py-1" onClick={() => setEditing(u)}>Manage Access</button></td>
+                <td className="px-3 py-2 text-right">
+                  <button className="btn btn-ghost px-2 py-1" onClick={() => setEditing(u)}>Manage Access</button>
+                  {!u.isActive && (
+                    <button className="btn px-2 py-1 ml-2 bg-red-50 text-red-700 hover:bg-red-100" disabled={deletingId === u.id}
+                      onClick={() => deleteInactive(u)}>{deletingId === u.id ? "Deleting..." : "Delete"}</button>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
