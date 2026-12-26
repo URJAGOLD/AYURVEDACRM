@@ -45,6 +45,7 @@ model Order {
   productName       String
   productSku        String?
   quantity          Int       @default(1)
+  packageWeight     Float?    // grams, set from order form (Workstream B)
   price             Float
   address           String
   city              String

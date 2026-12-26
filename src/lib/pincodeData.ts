@@ -34,6 +34,27 @@ function getIndex(): Map<string, PincodeInfo> {
   return index;
 }
 
+// All post offices in the bundled dataset for a pin (today the dataset has
+// exactly one row per pincode and no delivery/non-delivery flag or phone,
+// so callers list offices plainly — no "delivery nahi karta" flag).
+let officeIndex: Map<string, PincodeInfo[]> | null = null;
+export function lookupBundledPincodeOffices(pin: string): PincodeInfo[] {
+  const clean = String(pin || "").replace(/\D/g, "");
+  if (clean.length !== 6) return [];
+  if (!officeIndex) {
+    officeIndex = new Map();
+    for (const r of rows as unknown as Row[]) {
+      if (!r || !r.pincode) continue;
+      const k = String(r.pincode);
+      const list = officeIndex.get(k) || [];
+      const info = { place: r.place || "", district: r.district || "", state: r.state || "" };
+      if (!list.some((x) => x.place === info.place)) list.push(info);
+      officeIndex.set(k, list);
+    }
+  }
+  return officeIndex.get(clean) ?? [];
+}
+
 export function lookupBundledPincode(pin: string): PincodeInfo | null {
   const clean = String(pin || "").replace(/\D/g, "");
   if (clean.length !== 6) return null;

@@ -23,12 +23,12 @@ const SRC_CHIP: Record<string, string> = {
 
 export function OrderForm({ orderId }: { orderId?: string }) {
   const router = useRouter();
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const isEdit = !!orderId;
   const [form, setForm] = useState<any>({
     customerName: "", contactNumber: "", altMobile: "", email: "", productName: "Max X7", quantity: 1, price: 999,
     totalAmount: "", onlinePaid: 0, paymentMode: "COD", address: "", city: "", pincode: "", stateId: "", districtId: "",
-    source: "Calling", paymentStatus: "Pending", orderStatus: "New", remark: "", leadOwnerId: "", followUpDate: "", dealerId: "",
+    source: "Calling", paymentStatus: "Pending", orderStatus: "New", remark: "", leadOwnerId: "", followUpDate: "", dealerId: "", packageWeight: 500, subPostOffice: "",
   });
   const [statuses, setStatuses] = useState<string[]>([]);
   const [sources, setSources] = useState<{ id: number; name: string }[]>([]);
@@ -54,6 +54,12 @@ export function OrderForm({ orderId }: { orderId?: string }) {
   const [srBusy, setSrBusy] = useState(false);
   const [srMsg, setSrMsg] = useState("");
   const [bookResult, setBookResult] = useState<any>(null);
+  const [offices, setOffices] = useState<{ place: string; district: string; state: string }[]>([]);
+  const [newRemark, setNewRemark] = useState(""); const [remarkBusy, setRemarkBusy] = useState(false); const [remarkMsg, setRemarkMsg] = useState("");
+  const [tlTab, setTlTab] = useState("sab"); const [ipBusy, setIpBusy] = useState(""); const [ipMsg, setIpMsg] = useState("");
+  // GPO Done lock: only SUPER_ADMIN / MANAGER / ZM (role or this order's zmId) can edit/unlock.
+  const canUnlock = !!user && (["SUPER_ADMIN", "MANAGER", "ZM", "ZONE_MANAGER"].includes((user as any).role) || (!!order && order.zmId != null && order.zmId === (user as any).id));
+  const locked = isEdit && order?.orderStatus === "GPO Done" && !canUnlock;
   const srMissing = useMemo(() => { const m: string[] = []; if (!String(form.customerName||"").trim()) m.push("Customer Name"); if (String(form.contactNumber||"").replace(/\D/g,"").length !== 10) m.push("Mobile (10 digits)"); if (String(form.pincode||"").replace(/\D/g,"").length !== 6) m.push("Pincode (6 digits)"); if (!String(form.city||"").trim()) m.push("City"); if (!form.stateId) m.push("State"); return m; }, [form.customerName, form.contactNumber, form.pincode, form.city, form.stateId]);
 
   useEffect(() => {
@@ -72,7 +78,7 @@ export function OrderForm({ orderId }: { orderId?: string }) {
         totalAmount: o.totalAmount != null ? Number(o.totalAmount) : "", onlinePaid: Number(o.onlinePaid) || 0, paymentMode: o.paymentMode || "COD",
         address: o.address, city: o.city, stateId: o.stateId ?? "", districtId: o.districtId ?? "",
         pincode: o.pincode, source: o.source, paymentStatus: o.paymentStatus, orderStatus: o.orderStatus, remark: o.remark ?? "",
-        leadOwnerId: o.leadOwnerId ?? "", followUpDate: o.followUpDate ? new Date(o.followUpDate).toISOString().slice(0,10) : "", dealerId: o.dealerId ?? "",
+        leadOwnerId: o.leadOwnerId ?? "", followUpDate: o.followUpDate ? new Date(o.followUpDate).toISOString().slice(0,10) : "", dealerId: o.dealerId ?? "", packageWeight: o.packageWeight ?? 500, subPostOffice: o.subPostOffice ?? "",
       });
       setTags(parseTags(o.sourceTags).length ? parseTags(o.sourceTags) : (o.source ? [o.source] : []));
       setHist(o.history ?? []);
@@ -123,13 +129,20 @@ export function OrderForm({ orderId }: { orderId?: string }) {
         : "System");
     const actActor = (a: any) => a.changedBy?.name || a.changedByName
       || (a.changedById ? "Deleted user" : a.source === "webhook" ? "Shiprocket" : "System");
+    const catOf = (title: string, sub2: string) => { const s = (title + " " + sub2).toLowerCase();
+      if (/india post|shiprocket|awb|label|courier|tracking|shipment|gpo|out for delivery|dispatched/.test(s)) return "courier";
+      if (/\bsms\b|whatsapp|message bheja/.test(s)) return "sms";
+      if (/call|callback|phone|baat hui/.test(s)) return "call";
+      return "agent"; };
     const createdRow = (hist || []).find((h: any) => String(h.remark || "").trim() === "Order created");
-    if (order?.dateTime) ev.push({ ts: new Date(order.dateTime), icon: "\uD83D\uDD25", title: "Order created", sub: [order?.source ? ("Source: " + order.source) : "", createdRow ? ("by " + histActor(createdRow)) : ""].filter(Boolean).join(" \u00B7 "), tone: "slate" });
-    if (order?.agentAssignDate) ev.push({ ts: new Date(order.agentAssignDate), icon: "\uD83E\uDDD1\u200D\uD83D\uDCBC", title: "Agent assigned", sub: order?.leadOwner?.name || "", tone: "violet" });
-    if (order?.dealerAssignDate) ev.push({ ts: new Date(order.dealerAssignDate), icon: "\uD83C\uDFEA", title: "Dealer assigned", sub: order?.dealer?.name || "", tone: "amber" });
-    if (order?.bookedAt) ev.push({ ts: new Date(order.bookedAt), icon: "\uD83D\uDCE6", title: "Shipment booked", sub: [order?.courierName, order?.awbCode ? ("AWB " + order.awbCode) : ""].filter(Boolean).join(" \u00B7 "), tone: "red" });
-    if (order?.lastTrackedAt && order?.shippingStatus) ev.push({ ts: new Date(order.lastTrackedAt), icon: "\uD83D\uDE9A", title: "Shipping: " + order.shippingStatus, sub: "by Shiprocket", tone: "red" });
-    (activity || []).forEach((a: any) => ev.push({ ts: new Date(a.changedAt), icon: "\uD83D\uDD04", title: (a.previousStatus ? a.previousStatus + " \u2192 " : "") + a.newStatus, sub: "by " + actActor(a), tone: "status", badge: a.source }));
+    if (order?.dateTime) ev.push({ cat: "agent", actor: createdRow ? histActor(createdRow) : "", ts: new Date(order.dateTime), icon: "\uD83D\uDD25", title: "Order created", sub: [order?.source ? ("Source: " + order.source) : "", createdRow ? ("by " + histActor(createdRow)) : ""].filter(Boolean).join(" \u00B7 "), tone: "slate" });
+    if (order?.agentAssignDate) ev.push({ cat: "agent", actor: order?.leadOwner?.name || "", ts: new Date(order.agentAssignDate), icon: "\uD83E\uDDD1\u200D\uD83D\uDCBC", title: "Agent assigned", sub: order?.leadOwner?.name || "", tone: "violet" });
+    if (order?.dealerAssignDate) ev.push({ cat: "agent", ts: new Date(order.dealerAssignDate), icon: "\uD83C\uDFEA", title: "Dealer assigned", sub: order?.dealer?.name || "", tone: "amber" });
+    if (order?.bookedAt) ev.push({ cat: "courier", ts: new Date(order.bookedAt), icon: "\uD83D\uDCE6", title: "Shipment booked", sub: [order?.courierName, order?.awbCode ? ("AWB " + order.awbCode) : ""].filter(Boolean).join(" \u00B7 "), tone: "red" });
+    if (order?.lastTrackedAt && order?.shippingStatus) ev.push({ cat: "courier", actor: "Shiprocket", ts: new Date(order.lastTrackedAt), icon: "\uD83D\uDE9A", title: "Shipping: " + order.shippingStatus, sub: "by Shiprocket", tone: "red" });
+    (activity || []).forEach((a: any) => { const t = (a.previousStatus ? a.previousStatus + " \u2192 " : "") + a.newStatus;
+      ev.push({ cat: catOf(t, actActor(a)), actor: actActor(a), ts: new Date(a.changedAt), icon: "\uD83D\uDD04", title: t, sub: "by " + actActor(a), tone: "status", badge: a.source }); });
+    (order?.indiaPostBooking?.trackingEvents || []).forEach((e: any) => ev.push({ cat: "courier", actor: "India Post", ts: new Date(e.eventAt), icon: "\uD83D\uDCEE", title: "India Post: " + e.status, sub: [e.location, e.remarks].filter(Boolean).join(" \u00B7 "), tone: "amber" }));
     (hist || []).forEach((h: any) => {
       const remark = String(h.remark || "").trim();
       if (remark === "Order created") return; // shown on the milestone above, with actor
@@ -138,7 +151,7 @@ export function OrderForm({ orderId }: { orderId?: string }) {
       const title = !plainStatus && h.status ? String(h.status) : remark;
       if (!title) return;
       const detail = remark && remark !== title ? remark : "";
-      ev.push({ ts: new Date(h.createdAt), icon: "\uD83D\uDCAC", title, sub: ["by " + histActor(h), detail].filter(Boolean).join(" \u00B7 "), tone: "slate" });
+      ev.push({ cat: catOf(title, detail), actor: histActor(h), ts: new Date(h.createdAt), icon: "\uD83D\uDCAC", title, sub: ["by " + histActor(h), detail].filter(Boolean).join(" \u00B7 "), tone: "slate" });
     });
     ev.sort((a, b) => b.ts.getTime() - a.ts.getTime());
     return ev;
@@ -162,11 +175,14 @@ export function OrderForm({ orderId }: { orderId?: string }) {
     try {
       const d = await api.get("/api/pincode/" + pin);
       if (req !== pinReqRef.current) return; // a newer lookup superseded this one
+      setOffices(d.offices || []);
       if (!d.found) {
         setPinMsg({ text: "Pincode " + pin + " directory me nahi mila — city/state manually bharein.", kind: "warn" });
         return;
       }
       const info = [d.place, d.district, d.state].filter(Boolean).join(", ");
+      // Sub Post Office: dataset has one office per pin, no delivery flag — list plainly.
+      if ((d.offices || []).length === 1) setForm((f: any) => ({ ...f, subPostOffice: f.subPostOffice && !autofill ? f.subPostOffice : d.offices[0].place }));
       if (!autofill) {
         setPinMsg({ text: "Pincode: " + info, kind: "ok" });
         return;
@@ -208,7 +224,7 @@ export function OrderForm({ orderId }: { orderId?: string }) {
     const pin = v.replace(/\D/g, "");
     if (pin.length === 6) lookupPincode(pin, true);
     else if (pin.length > 6) setPinMsg({ text: "Pincode 6 digit ka hona chahiye.", kind: "warn" });
-    else { pinReqRef.current++; setPinMsg(null); }
+    else { pinReqRef.current++; setPinMsg(null); setOffices([]); }
   }
 
   function copyDetails() {
@@ -222,6 +238,8 @@ export function OrderForm({ orderId }: { orderId?: string }) {
     lines.push("");
     lines.push("Product: " + (form.productName || "Max X7"));
     lines.push("Quantity: " + qty);
+    if (form.packageWeight) lines.push("Weight: " + form.packageWeight + " g");
+    if (form.subPostOffice) lines.push("Sub Post Office: " + form.subPostOffice);
     lines.push("Total Amount: " + R + total);
     lines.push("Online Paid: " + R + (Number(form.onlinePaid) || 0));
     lines.push("COD Payable: " + R + balance);
@@ -239,6 +257,35 @@ export function OrderForm({ orderId }: { orderId?: string }) {
   async function reloadOrder() {
     if (!orderId) return;
     try { const d = await api.get("/api/orders/" + orderId); setOrder(d.order); setHist(d.order.history ?? []); setActivity(d.order.statusActivity ?? []); set("orderStatus", d.order.orderStatus); } catch {}
+  }
+  const fmtIST = (v: any) => v ? new Date(v).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true }) + " IST" : "-";
+  async function addRemark() {
+    const text = newRemark.trim(); if (!text || !orderId) return;
+    setRemarkBusy(true); setRemarkMsg("");
+    try { const r = await api.post("/api/orders/" + orderId, { action: "add-remark", text });
+      set("remark", r.remark); setNewRemark(""); setRemarkMsg("Remark jud gaya."); await reloadOrder(); set("remark", r.remark);
+    } catch (e: any) { setRemarkMsg(e.message || "Remark nahi juda"); } finally { setRemarkBusy(false); }
+  }
+  async function printIndiaPostLabel() {
+    const bk = order?.indiaPostBooking; if (!bk) return;
+    const esc = (v: any) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    const w = window.open("", "_blank", "width=520,height=640");
+    if (!w) { setIpMsg("Label window open nahi hua — browser popup allow karein"); return; }
+    w.document.write("<html><head><title>India Post Label " + esc(bk.barcode) + "</title><style>body{font-family:Arial;margin:16px}.l{border:2px solid #000;padding:16px;max-width:460px;margin:auto}h2{margin:0}.bc{font-family:monospace;font-size:26px;font-weight:bold;letter-spacing:3px;text-align:center;padding:14px;border:1px dashed #000;margin:12px 0}@media print{button{display:none}}</style></head><body><div class=l><h2>INDIA POST — " + esc(bk.service || "Speed Post") + "</h2><div class=bc>" + esc(bk.barcode) + "</div><p><b>TO:</b> " + esc(form.customerName) + "<br>" + esc(form.address) + "<br>" + esc([form.city, districtName, stateName].filter(Boolean).join(", ")) + " - " + esc(form.pincode) + "<br>Mobile: " + esc(form.contactNumber) + (form.subPostOffice ? "<br>Sub Post Office: " + esc(form.subPostOffice) : "") + "</p><p>Order: <b>" + esc(order?.orderCode) + "</b> · Weight: <b>" + esc(bk.weightGrams || form.packageWeight || 500) + " g</b></p><p style='font-size:20px;font-weight:bold;text-align:center;border:2px solid #000;padding:8px'>" + (Number(bk.codAmount) > 0 ? "COD: Rs " + esc(bk.codAmount) : "PREPAID / NO COD") + "</p><button onclick='window.print()'>Print Label</button></div></body></html>");
+    w.document.close(); w.focus();
+    try { await api.post("/api/orders/" + orderId, { action: "label-print" }); await reloadOrder(); } catch {}
+  }
+  async function trackIndiaPost() {
+    setIpBusy("track"); setIpMsg("");
+    try { const r = await api.patch("/api/india-post/bookings", { orderId: Number(orderId), action: "track" });
+      setIpMsg(r.warning || "Tracking refresh ho gaya"); await reloadOrder();
+    } catch (e: any) { setIpMsg(e.message); } finally { setIpBusy(""); }
+  }
+  async function bookIndiaPost(mode: string) {
+    setIpBusy(mode); setIpMsg("");
+    try { const r = await api.post("/api/india-post/bookings", { orderId: Number(orderId), mode, service: "Speed Post", weightGrams: Number(form.packageWeight) || 500, lengthCm: 20, breadthCm: 15, heightCm: 10, codAmount: balance > 0 ? balance : 0 });
+      setIpMsg("India Post barcode: " + r.booking.barcode + " (" + r.booking.status + ")"); await reloadOrder();
+    } catch (e: any) { setIpMsg(e.message); } finally { setIpBusy(""); }
   }
   async function bookShiprocket(courierId?: number) {
     setSrBusy(true); setSrMsg("");
@@ -260,11 +307,12 @@ export function OrderForm({ orderId }: { orderId?: string }) {
   const fuLabel = FU_LABEL[form.orderStatus] || "Next Follow-up Date";
 
   async function save() {
+    if (locked) { setErr("GPO Done order lock hai — sirf remark jod sakte hain."); return; }
     setErr(""); setSaving(true);
     // Follow-up date validation
     if (needsFollowUp && !isOptional && !form.followUpDate) { setErr(fuLabel + " is required for " + form.orderStatus + " status."); setSaving(false); return; }
     if (form.followUpDate && maxDateStr && form.followUpDate > maxDateStr) { setErr(form.orderStatus + " status: " + fuLabel + " cannot be more than " + fuMaxDays + " days from today (max: " + maxDateStr + ")."); setSaving(false); return; }
-    if (form.followUpDate && form.followUpDate < todayStr) { setErr("Follow-up date cannot be in the past."); setSaving(false); return; }
+    if (needsFollowUp && form.followUpDate && form.followUpDate < todayStr) { setErr("Follow-up date cannot be in the past."); setSaving(false); return; }
     let resolvedDistrictId: any = form.districtId;
     if (districtText.trim() && form.stateId) {
       try {
@@ -274,7 +322,7 @@ export function OrderForm({ orderId }: { orderId?: string }) {
     } else if (!districtText.trim()) {
       resolvedDistrictId = "";
     }
-    const payload: any = { ...form, districtId: resolvedDistrictId, totalAmount: form.totalAmount === "" ? null : Number(form.totalAmount), onlinePaid: Number(form.onlinePaid) || 0, followUpDate: form.followUpDate || null };
+    const payload: any = { ...form, packageWeight: form.packageWeight === "" ? null : Number(form.packageWeight), districtId: resolvedDistrictId, totalAmount: form.totalAmount === "" ? null : Number(form.totalAmount), onlinePaid: Number(form.onlinePaid) || 0, followUpDate: form.followUpDate || null };
     if (!canAssign) delete payload.leadOwnerId;
     else payload.leadOwnerId = (form.leadOwnerId === "" || form.leadOwnerId == null) ? null : Number(form.leadOwnerId);
     payload.dealerId = (form.dealerId === "" || form.dealerId == null) ? null : Number(form.dealerId);
@@ -295,17 +343,43 @@ export function OrderForm({ orderId }: { orderId?: string }) {
       <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
         <div className="flex items-center gap-3">
           <button className="rounded-lg px-4 py-2.5 text-base font-semibold text-white shadow-sm hover:shadow-md hover:brightness-110 transition" style={{background:"linear-gradient(135deg,#94a3b8,#64748b)"}} onClick={() => router.push("/orders")}>Back</button>
-          <h1 className="text-2xl font-bold text-gray-900">{isEdit ? ("Order " + (order?.orderCode || "")) : "New Order"}</h1>
+          <div><h1 className="text-2xl font-bold text-gray-900">{isEdit ? ("Order " + (order?.orderCode || "")) : "New Order"}</h1>
+          {isEdit && order?.dateTime && <p className="text-sm text-gray-500">Order Date: {fmtIST(order.dateTime)}</p>}</div>
         </div>
         <div className="flex gap-2 flex-wrap">
           <button className="rounded-lg px-4 py-2.5 text-base font-semibold text-white shadow-sm hover:shadow-md hover:brightness-110 transition" style={{background:"linear-gradient(135deg,#2563EB,#1d4ed8)"}} onClick={copyDetails}>{copied ? "Copied!" : "Copy Details"}</button>
           <button className="rounded-lg px-4 py-2.5 text-base font-semibold text-white shadow-sm hover:shadow-md hover:brightness-110 transition" style={{background:"linear-gradient(135deg,#14b8a6,#0d9488)"}} onClick={locateMap}>Locate on Map</button>
+          {isEdit && <a className="rounded-lg px-4 py-2.5 text-base font-semibold text-white shadow-sm hover:shadow-md hover:brightness-110 transition" style={{background:"linear-gradient(135deg,#f59e0b,#d97706)"}} href={"/crm/invoice/" + orderId} target="_blank" rel="noreferrer" title="7-day guarantee card invoice ke saath print hota hai">Guarantee Card</a>}
           {isEdit && <a className="rounded-lg px-4 py-2.5 text-base font-semibold text-white shadow-sm hover:shadow-md hover:brightness-110 transition" style={{background:"linear-gradient(135deg,#8b5cf6,#7c3aed)"}} href={"/crm/invoice/" + orderId} target="_blank" rel="noreferrer">Invoice</a>}
           {isEdit && can("orders.delete") && <button className="rounded-lg px-4 py-2.5 text-base font-semibold text-white shadow-sm hover:shadow-md hover:brightness-110 transition" style={{background:"linear-gradient(135deg,#ef4444,#dc2626)"}} onClick={del}>Delete</button>}
-          <button className="rounded-lg px-5 py-2.5 text-base font-semibold text-white shadow-sm hover:shadow-md hover:brightness-110 transition disabled:opacity-60" style={{background:"linear-gradient(135deg,#22c55e,#16a34a)"}} disabled={saving} onClick={save}>{saving ? "Saving..." : "Save"}</button>
+          <button className="rounded-lg px-5 py-2.5 text-base font-semibold text-white shadow-sm hover:shadow-md hover:brightness-110 transition disabled:opacity-60" style={{background:"linear-gradient(135deg,#22c55e,#16a34a)"}} disabled={saving || locked} onClick={save}>{locked ? "Lock hai" : saving ? "Saving..." : "Save"}</button>
         </div>
       </div>
 
+      <div className="mb-3 flex flex-wrap gap-2 items-center">
+        {form.source && <span className={"badge text-xs px-2.5 py-1 " + (SRC_CHIP[form.source] ?? "bg-gray-100 text-gray-700")}>{form.source}</span>}
+        {total >= 999 && <span className="px-2.5 py-1 rounded-full text-white text-xs font-bold shadow-sm" style={{ background: "linear-gradient(135deg,#8b5cf6,#7c3aed)" }}>High Value</span>}
+        {isEdit && order?.orderStatus && <span className="badge bg-slate-100 text-slate-700 text-xs px-2.5 py-1">{order.orderStatus}</span>}
+      </div>
+      {isEdit && order?.orderStatus === "GPO Done" && (
+        <div className="mb-3 rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-amber-900">
+          <b>🔒 GPO Done — order lock hai.</b> Status / amount / address change nahi hoga. Manager / ZM / Super Admin unlock kar sakte hain.
+          {locked ? " Aap sirf naya remark jod sakte hain." : " Aapke paas unlock ka adhikar hai — status badal kar lock khol sakte hain."}
+        </div>
+      )}
+      {isEdit && (
+        <div className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
+          <div className="text-base font-bold text-emerald-800 mb-1">नया रिमार्क जोड़ें</div>
+          {form.remark ? <div className="mb-2 whitespace-pre-wrap rounded-lg bg-white/80 border border-emerald-100 px-3 py-2 text-sm text-gray-700 max-h-32 overflow-auto">{form.remark}</div>
+            : <p className="mb-2 text-sm text-gray-500">Abhi koi remark nahi hai.</p>}
+          <textarea className="input !px-4 !py-3 !text-base w-full" rows={2} value={newRemark} onChange={(e) => setNewRemark(e.target.value)} placeholder="ग्राहक ने क्या कहा, यहाँ लिखें" />
+          <div className="mt-2 flex items-center gap-3 flex-wrap">
+            <button type="button" disabled={remarkBusy || !newRemark.trim()} onClick={addRemark} className="rounded-lg px-5 py-2.5 text-base font-semibold text-white shadow-sm hover:brightness-110 transition disabled:opacity-50" style={{background:"linear-gradient(135deg,#10b981,#059669)"}}>{remarkBusy ? "Jud raha hai..." : "रिमार्क जोड़ें"}</button>
+            <span className="text-xs text-emerald-700">Purana remark delete/overwrite nahi hoga — naya remark aapke naam aur time ke saath neeche jud jayega.</span>
+            {remarkMsg && <span className="text-xs font-semibold text-emerald-800">{remarkMsg}</span>}
+          </div>
+        </div>
+      )}
       {tags.length > 0 && (
         <div className="mb-4 flex flex-wrap gap-1 items-center">
           <span className="text-sm text-gray-500 mr-1">Sources:</span>
@@ -348,28 +422,35 @@ export function OrderForm({ orderId }: { orderId?: string }) {
         <div className="lg:col-span-2 2xl:col-span-3 space-y-3 min-w-0">
         <div className="card p-4">
           <div className="-mx-4 -mt-4 mb-3 px-4 py-3 rounded-t-xl text-white text-lg font-bold flex items-center gap-2 shadow-sm" style={{background:"linear-gradient(135deg,#2563EB,#06B6D4)"}}><span>{"\uD83D\uDC64"}</span>Customer & Order</div>
+          <fieldset disabled={locked} className={locked ? "opacity-70" : ""}>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-2.5">
             <F label="Customer Name"><input className="input !px-4 !py-3 !text-base" value={form.customerName} onChange={(e) => set("customerName", e.target.value)} /></F>
-            <div className="border-l-[3px] pl-2" style={{borderColor:"#3b82f6"}}><label className="label !text-sm !font-semibold !mb-1.5" style={{color:"#3b82f6"}}>Contact Number</label><input className="input !px-4 !py-3 !text-base" value={form.contactNumber} onChange={(e) => set("contactNumber", e.target.value)} placeholder="10 digits" />{String(form.contactNumber || "").replace(/\D/g, "").length >= 10 && <a className="text-[11px] text-brand-dark hover:underline" href={"tel:+91" + String(form.contactNumber).replace(/\D/g, "").slice(-10)}>Call this number</a>}</div>
+            <div className="border-l-[3px] pl-2" style={{borderColor:"#3b82f6"}}><label className="label !text-sm !font-semibold !mb-1.5" style={{color:"#3b82f6"}}>Contact Number</label><input className="input !px-4 !py-3 !text-base" value={form.contactNumber} onChange={(e) => set("contactNumber", e.target.value)} placeholder="10 digits" />{String(form.contactNumber || "").replace(/\D/g, "").length >= 10 && <a className="mt-1.5 inline-block rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700" href={"tel:+91" + String(form.contactNumber).replace(/\D/g, "").slice(-10)}>📞 Call Now</a>}</div>
             <F label="Alternate Mobile (optional)"><input className="input !px-4 !py-3 !text-base" value={form.altMobile} onChange={(e) => set("altMobile", e.target.value)} placeholder="10 digits" /></F>
             <F label="Email (optional)"><input className="input !px-4 !py-3 !text-base" value={form.email} onChange={(e) => set("email", e.target.value)} /></F>
             <F label="Product"><input className="input !px-4 !py-3 !text-base" value={form.productName} onChange={(e) => set("productName", e.target.value)} /></F>
             <F label="Quantity"><input className="input !px-4 !py-3 !text-base" type="number" value={form.quantity} onChange={(e) => set("quantity", e.target.value)} /></F>
+            <F label="Weight (gram)"><input className="input !px-4 !py-3 !text-base" type="number" value={form.packageWeight} onChange={(e) => set("packageWeight", e.target.value)} placeholder="500" /></F>
             <div className="md:col-span-2 lg:col-span-3"><F label="Address"><textarea className="input !px-4 !py-2.5 !text-base" rows={2} value={form.address} onChange={(e) => set("address", e.target.value)} /></F></div>
             <div>
               <label className="label !text-sm !font-semibold !mb-1.5" style={{color:"#6366f1"}}>Pincode</label>
               <input className="input !px-4 !py-3 !text-base" value={form.pincode} onChange={(e) => onPincode(e.target.value)} placeholder="6 digits" />
               {pinMsg && <p className={"text-xs mt-1 " + (pinMsg.kind === "ok" ? "text-emerald-600" : pinMsg.kind === "loading" ? "text-gray-500" : pinMsg.kind === "warn" ? "text-amber-600" : "text-red-600")}>{pinMsg.text}</p>}
             </div>
+            <F label="Sub Post Office"><select className="input !px-4 !py-3 !text-base" value={form.subPostOffice} onChange={(e) => set("subPostOffice", e.target.value)}>
+              <option value="">{offices.length ? "Select karein" : "Pincode bharein"}</option>
+              {form.subPostOffice && !offices.some((o) => o.place === form.subPostOffice) && <option value={form.subPostOffice}>{form.subPostOffice}</option>}
+              {offices.map((o) => <option key={o.place} value={o.place}>{o.place}</option>)}
+            </select></F>
             <F label="City"><input className="input !px-4 !py-3 !text-base" value={form.city} onChange={(e) => set("city", e.target.value)} /></F>
             <F label="State"><select className="input !px-4 !py-3 !text-base" value={form.stateId} onChange={(e) => { set("stateId", e.target.value); set("districtId", ""); setDistrictText(""); }}><option value="">-</option>{states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></F>
             <F label="District"><input className="input !px-4 !py-3 !text-base" list="district-options" placeholder="Type district name" value={districtText} onChange={(e) => { setDistrictText(e.target.value); set("districtId", ""); }} /><datalist id="district-options">{districts.map((dd) => <option key={dd.id} value={dd.name} />)}</datalist></F>
             <F label="Source"><select className="input !px-4 !py-3 !text-base" value={form.source} onChange={(e) => set("source", e.target.value)}>{sourceOptions.map((s) => <option key={s} value={s}>{s}</option>)}</select></F>
             <F label="Status"><select className="input !px-4 !py-3 !text-base" value={form.orderStatus} onChange={(e) => { set("orderStatus", e.target.value); set("followUpDate", ""); }}>{(form.orderStatus && !statuses.includes(form.orderStatus) ? [form.orderStatus, ...statuses] : statuses).map((s) => <option key={s} value={s}>{s}</option>)}</select></F>
-            {needsFollowUp && (
+            {true && (
               <div className={"md:col-span-2 lg:col-span-3 rounded-xl border-2 p-3 " + (form.orderStatus === "Callback" ? "border-orange-300 bg-orange-50" : form.orderStatus === "Future Delivery" ? "border-blue-300 bg-blue-50" : "border-amber-300 bg-amber-50")}>
                 <label className={"block text-sm font-bold mb-1.5 " + (form.orderStatus === "Callback" ? "text-orange-700" : form.orderStatus === "Future Delivery" ? "text-blue-700" : "text-amber-700")}>
-                  {isOptional ? "🔔 " : "📅 "}{fuLabel}{!isOptional && <span className="text-red-500 ml-1">*</span>}
+                  {isOptional ? "🔔 " : "📅 "}{needsFollowUp ? fuLabel : "Follow-up Date"}{needsFollowUp && !isOptional && <span className="text-red-500 ml-1">*</span>}
                   {maxDateStr && <span className="ml-2 text-xs font-normal text-gray-400">(Today to {maxDateStr})</span>}
                 </label>
                 <input type="date" className="input w-full !px-4 !py-3 !text-base" value={form.followUpDate} min={todayStr} max={maxDateStr || undefined} onChange={(e) => set("followUpDate", e.target.value)} />
@@ -381,34 +462,37 @@ export function OrderForm({ orderId }: { orderId?: string }) {
                 )}
               </div>
             )}
-            {!needsFollowUp && form.followUpDate && (
-              <div className="md:col-span-2 lg:col-span-3 text-xs text-gray-400 flex items-center gap-2">
-                <span>Existing follow-up: <b>{new Date(form.followUpDate + "T00:00:00").toLocaleDateString("en-IN")}</b></span>
-                <button type="button" className="text-red-400 hover:underline" onClick={() => set("followUpDate", "")}>Clear</button>
-              </div>
-            )}
-            <div className="md:col-span-2 lg:col-span-3"><F label="Remark"><textarea className="input !px-4 !py-2.5 !text-base" rows={1} value={form.remark} onChange={(e) => set("remark", e.target.value)} /></F></div>
+            {!isEdit && <div className="md:col-span-2 lg:col-span-3"><F label="Remark"><textarea className="input !px-4 !py-2.5 !text-base" rows={1} value={form.remark} onChange={(e) => set("remark", e.target.value)} /></F></div>}
           </div>
+          </fieldset>
         </div>
 
         {isEdit && (
           <div className="card p-4">
             <div className="-mx-4 -mt-4 mb-3 px-4 py-3 rounded-t-xl text-white text-lg font-bold flex items-center gap-2 shadow-sm" style={{background:"linear-gradient(135deg,#7c3aed,#2563eb)"}}><span>{"\uD83D\uDCDC"}</span>Order Timeline</div>
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {([["sab", "Sab"], ["agent", "Agent ka kaam"], ["call", "Call"], ["sms", "SMS"], ["courier", "Courier"]] as const).map(([k, label]) => {
+                const n = k === "sab" ? timeline.length : timeline.filter((e: any) => e.cat === k).length;
+                return <button key={k} type="button" onClick={() => setTlTab(k)} className={"rounded-full px-3 py-1.5 text-sm font-semibold transition " + (tlTab === k ? "bg-violet-600 text-white shadow-sm" : "bg-gray-100 text-gray-700 hover:bg-gray-200")}>{label} ({n})</button>;
+              })}
+            </div>
             <div className="max-h-96 overflow-auto pr-1">
               {timeline.length === 0 && <p className="text-xs text-gray-400 p-3">Abhi koi activity nahi. Order create, assign, har status-change aur shipping update yahan ek hi jagah, sabse naya upar dikhega.</p>}
+              {timeline.filter((e: any) => tlTab === "sab" || e.cat === tlTab).length === 0 && timeline.length > 0 && <p className="text-xs text-gray-400 p-3">Is tab me abhi kuch nahi hai.</p>}
               {timeline.length > 0 && (() => {
                 const DOT: Record<string,string> = { slate:"#94a3b8", violet:"#8b5cf6", amber:"#f59e0b", red:"#ef4444", status:"#0ea5e9" };
                 const SRC: Record<string,string> = { manual:"bg-blue-100 text-blue-700", bulk:"bg-purple-100 text-purple-700", webhook:"bg-emerald-100 text-emerald-700" };
                 return (
                   <ol className="relative border-l-2 border-gray-200 ml-3 space-y-3 py-1">
-                    {timeline.map((e: any, i: number) => (
+                    {timeline.filter((e: any) => tlTab === "sab" || e.cat === tlTab).map((e: any, i: number) => (
                       <li key={i} className="ml-4 relative">
                         <span className="absolute rounded-full ring-2 ring-white" style={{ width:10, height:10, left:-21, top:3, background: DOT[e.tone] || "#94a3b8" }} />
                         <div className="flex justify-between gap-2 items-start">
                           <span className="font-semibold text-xs text-gray-900 break-words">{e.icon} {e.title}</span>
-                          <span className="text-[10px] text-gray-400 shrink-0">{new Date(e.ts).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</span>
+                          <span className="text-[10px] text-gray-400 shrink-0">{fmtIST(e.ts)}</span>
                         </div>
                         <div className="mt-0.5 flex items-center gap-2 flex-wrap">
+                          {e.actor && <span className="badge bg-violet-100 text-violet-700 text-[10px]">{e.actor}</span>}
                           {e.badge && <span className={"badge text-[10px] " + (SRC[e.badge] ?? "bg-gray-100 text-gray-700")}>{e.badge}</span>}
                           {e.sub && <span className="text-[11px] text-gray-500 break-words">{e.sub}</span>}
                         </div>
@@ -423,24 +507,69 @@ export function OrderForm({ orderId }: { orderId?: string }) {
         </div>
 
         <div className="space-y-3">
+          {isEdit && order && (
+            <div className="card p-4">
+              <div className="-mx-4 -mt-4 mb-3 px-4 py-3 rounded-t-xl text-white text-lg font-bold flex items-center gap-2 shadow-sm" style={{background:"linear-gradient(135deg,#334155,#64748b)"}}><span>ℹ️</span>Information</div>
+              <div className="space-y-2 text-sm">
+                {[["Order Date", fmtIST(order.dateTime)], ["Last Activity", fmtIST(order.lastActivityAt || order.updatedAt)], ["Created By", order.createdByName || "-"], ["Assigned To", order.leadOwner?.name || "Not assigned"], ["Last Updated", fmtIST(order.updatedAt)]].map(([k, v]) => (
+                  <div key={k} className="flex justify-between gap-2"><span className="text-gray-500">{k}</span><span className="font-semibold text-gray-800 text-right">{v}</span></div>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="card p-4">
             <div className="-mx-4 -mt-4 mb-3 px-4 py-3 rounded-t-xl text-white text-lg font-bold flex items-center gap-2 shadow-sm" style={{background:"linear-gradient(135deg,#22C55E,#16A34A)"}}><span>{"\uD83D\uDCB0"}</span>Payment Information</div>
+            <fieldset disabled={locked} className={locked ? "opacity-70" : ""}>
             <div className="space-y-2.5">
               <F label="Unit Price (Rs)"><input className="input !px-4 !py-3 !text-base" type="number" value={form.price} onChange={(e) => set("price", e.target.value)} /></F>
               <F label="Total Amount (Rs)"><input className="input !px-4 !py-3 !text-base" type="number" value={form.totalAmount} onChange={(e) => set("totalAmount", e.target.value)} placeholder={"auto: " + (Number(form.price) * qty)} /></F>
               <F label="Online Payment Received (Rs)"><input className="input !px-4 !py-3 !text-base" type="number" value={form.onlinePaid} onChange={(e) => set("onlinePaid", e.target.value)} /></F>
               <div className="rounded-lg px-3 py-2.5 flex items-center justify-between border-2" style={{background: balance>0?"#fef2f2":"#f0fdf4", borderColor: balance>0?"#fecaca":"#bbf7d0"}}>
                 <span className={"text-sm font-bold " + (balance>0?"text-red-700":"text-green-700")}>Balance / COD Collectable</span>
-                <span className={text-2xl font-extrabold " + (balance>0?"text-red-600":"text-green-600")}>Rs {balance}</span>
+                <span className={"text-2xl font-extrabold " + (balance>0?"text-red-600":"text-green-600")}>Rs {balance}</span>
               </div>
               <F label="Payment Mode"><select className="input !px-4 !py-3 !text-base" value={form.paymentMode} onChange={(e) => set("paymentMode", e.target.value)}><option>COD</option><option>Prepaid</option><option>Partial</option></select></F>
               <F label="Payment Status"><select className="input !px-4 !py-3 !text-base" value={form.paymentStatus} onChange={(e) => set("paymentStatus", e.target.value)}><option>Pending</option><option>Completed</option></select></F>
             </div>
+            </fieldset>
           </div>
+
+          {isEdit && order && (() => { const bk = order.indiaPostBooking;
+            const labelRow = (hist || []).find((h: any) => /label print/i.test(String(h.remark || "")));
+            const row = (k: string, v: any) => v ? <div className="flex justify-between gap-2"><span className="text-gray-500">{k}</span><span className="font-semibold text-gray-800 text-right break-all">{v}</span></div> : null;
+            return (
+            <div className="card p-4">
+              <div className="-mx-4 -mt-4 mb-3 px-4 py-3 rounded-t-xl text-white text-lg font-bold flex items-center gap-2 shadow-sm" style={{background:"linear-gradient(135deg,#f59e0b,#b45309)"}}><span>📮</span>India Post</div>
+              {bk ? <div className="space-y-2 text-sm">
+                {row("Article No", bk.barcode)}
+                {row("Status", bk.trackingStatus || bk.status)}
+                {row("Service", bk.service + (bk.weightGrams ? " · " + bk.weightGrams + "g" : ""))}
+                {bk.tariff != null && row("Tariff (estimate)", "Rs " + bk.tariff)}
+                {row("Booked", fmtIST(bk.createdAt))}
+                {bk.currentLocation && <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2"><div className="text-[11px] font-bold tracking-wide text-amber-700">ABHI YAHAN HAI</div><div className="font-semibold text-amber-900">{bk.currentLocation}</div></div>}
+                {bk.lastTrackingAt && row("Last Update", fmtIST(bk.lastTrackingAt))}
+                {row("Delivery Office", form.subPostOffice || offices[0]?.place || "")}
+                {row("Label Print", labelRow ? ("Print hua · " + fmtIST(labelRow.createdAt) + (labelRow.addedBy?.name || labelRow.addedByName ? " · " + (labelRow.addedBy?.name || labelRow.addedByName) : "")) : "Abhi print nahi hua")}
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <a href="/india-post" className="rounded-lg bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-200">Edit</a>
+                  <button type="button" disabled={!!ipBusy} onClick={trackIndiaPost} className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50">{ipBusy === "track" ? "..." : "Track"}</button>
+                  <button type="button" onClick={() => { navigator.clipboard?.writeText(bk.barcode); setIpMsg("Article No copied"); }} className="rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-200">Copy</button>
+                  <a href="https://www.indiapost.gov.in/" target="_blank" rel="noreferrer" className="rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100">Tracking Link</a>
+                  <button type="button" onClick={printIndiaPostLabel} className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-900">Label Print</button>
+                </div>
+              </div> : <div className="space-y-2">
+                <p className="text-sm text-gray-500">Is order ki India Post booking abhi nahi hui. Weight upar wale field se jayega ({Number(form.packageWeight) || 500}g), COD Rs {balance > 0 ? balance : 0}.</p>
+                <div className="flex gap-2">
+                  <button type="button" disabled={!!ipBusy} onClick={() => bookIndiaPost("manual")} className="flex-1 rounded-lg bg-amber-600 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50">{ipBusy === "manual" ? "Booking..." : "Book India Post (Manual)"}</button>
+                  <button type="button" disabled={!!ipBusy} onClick={() => bookIndiaPost("api")} className="rounded-lg bg-gray-100 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-200 disabled:opacity-50">{ipBusy === "api" ? "..." : "API Booking"}</button>
+                </div>
+              </div>}
+              {ipMsg && <p className="mt-2 text-xs text-gray-700 bg-gray-50 rounded-lg p-2">{ipMsg}</p>}
+            </div> ); })()}
 
           {isEdit && (
             <div className="card p-4">
-              <div className="-mx-4 -mt-4 mb-3 px-4 py-3 rounded-t-xl text-white text-lg font-bold flex items-center gap-2 shadow-sm" style={{background:"linear-gradient(135deg,#ef4444,#b91c1c)"}}><span>{"\uD83D\uDE9A"}</span>Shiprocket</div>
+              <div className="-mx-4 -mt-4 mb-3 px-4 py-3 rounded-t-xl text-white text-lg font-bold flex items-center gap-2 shadow-sm" style={{background:"linear-gradient(135deg,#6366f1,#4338ca)"}}><span>{"\uD83D\uDE9A"}</span>Shiprocket</div>
               {order?.awbCode ? (
                 <div className="space-y-2 text-sm">
                   <div className="flex justify-between"><span className="text-gray-500">Courier</span><span className="font-semibold text-gray-800">{order.courierName || "-"}</span></div>
@@ -477,6 +606,7 @@ export function OrderForm({ orderId }: { orderId?: string }) {
           )}
           <div className="card p-4">
             <div className="-mx-4 -mt-4 mb-3 px-4 py-3 rounded-t-xl text-white text-lg font-bold flex items-center gap-2 shadow-sm" style={{background:"linear-gradient(135deg,#8B5CF6,#7C3AED)"}}><span>{"\uD83D\uDCBC"}</span>Lead Assignment</div>
+            <fieldset disabled={locked} className={locked ? "opacity-70" : ""}>
             {canAssign ? (
               <F label="Lead Owner (assign / change)">
                 <select className="input !px-4 !py-3 !text-base" value={form.leadOwnerId} onChange={(e) => set("leadOwnerId", e.target.value)}>
@@ -502,6 +632,7 @@ export function OrderForm({ orderId }: { orderId?: string }) {
             </div>
             {isEdit && order?.dealerAssignDate && <p className="text-[11px] text-gray-400 mt-1">Dealer assigned: {new Date(order.dealerAssignDate).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</p>}
             {isEdit && order?.agentAssignDate && <p className="text-[11px] text-gray-400 mt-1">Assigned: {new Date(order.agentAssignDate).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</p>}
+            </fieldset>
           </div>
 
           {/* Lead Timeline merged into the unified Order Timeline card (left column). */}
@@ -513,7 +644,7 @@ export function OrderForm({ orderId }: { orderId?: string }) {
     </div>
   );
 }
-const FIELD_ACCENT: Record<string, string> = {"Customer Name":"#22c55e","Alternate Mobile (optional)":"#06b6d4","Email (optional)":"#8b5cf6","Product":"#f97316","Quantity":"#f97316","Address":"#14b8a6","City":"#0ea5e9","State":"#1d4ed8","District":"#7c3aed","Source":"#22c55e","Status":"#f97316","Remark":"#64748b","Unit Price (Rs)":"#16a34a","Total Amount (Rs)":"#16a34a","Online Payment Received (Rs)":"#2563eb","Payment Mode":"#16a34a","Payment Status":"#16a34a","Lead Owner (assign / change)":"#8b5cf6"};
+const FIELD_ACCENT: Record<string, string> = {"Customer Name":"#22c55e","Alternate Mobile (optional)":"#06b6d4","Email (optional)":"#8b5cf6","Product":"#f97316","Quantity":"#f97316","Address":"#14b8a6","City":"#0ea5e9","State":"#1d4ed8","District":"#7c3aed","Source":"#22c55e","Status":"#f97316","Remark":"#64748b","Unit Price (Rs)":"#16a34a","Total Amount (Rs)":"#16a34a","Online Payment Received (Rs)":"#2563eb","Payment Mode":"#16a34a","Payment Status":"#16a34a","Lead Owner (assign / change)":"#8b5cf6","Weight (gram)":"#f97316","Sub Post Office":"#b45309"};
 function F({ label, children }: { label: string; children: React.ReactNode }) {
   const a = FIELD_ACCENT[label];
   return <div className={a ? "border-l-[3px] pl-2" : ""} style={a ? { borderColor: a } : undefined}><label className="label !text-sm !font-semibold !mb-1.5" style={a ? { color: a } : undefined}>{label}</label>{children}</div>;

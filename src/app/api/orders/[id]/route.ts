@@ -13,6 +13,8 @@ async function loadScoped(id: number, user: any) {
     include: {
       state: { select: { name:true } }, district: { select: { name:true } },
       dealer: { select: { id:true, name:true } }, leadOwner: { select: { id:true, name:true } },
+      zoneManager: { select: { id:true, name:true } },
+      indiaPostBooking: { include: { trackingEvents: { orderBy: { eventAt: "desc" }, take: 30 } } },
       // addedBy {name} + addedByName snapshot scalar (survives user deletion) for the timeline.
       history: { orderBy: { createdAt: "desc" }, include: { addedBy: { select: { name:true } } } },
     },
@@ -38,7 +40,13 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     // changedBy {name} + changedByName snapshot scalar (survives user deletion).
     include: { changedBy: { select: { name: true } } },
   });
-  return ok({ order: { ...order, statusActivity } });
+  const hist: any[] = (order as any).history || [];
+  const createdRow = hist.find((h) => String(h.remark || "").trim() === "Order created");
+  const subRow = hist.find((h) => String(h.remark || "").startsWith("Sub Post Office: "));
+  return ok({ order: { ...order, statusActivity,
+    createdByName: createdRow?.addedBy?.name || createdRow?.addedByName || null,
+    subPostOffice: subRow ? String(subRow.remark).slice("Sub Post Office: ".length).trim() : null,
+    lastActivityAt: hist[0]?.createdAt || (order as any).updatedAt } });
 }
 
 export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
@@ -57,6 +65,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   for (const f of ["customerName","email","productName","productSku","address","city","source","reason","remark","paymentStatus","paymentMode"]) if (f in b) data[f] = b[f];
   if ("contactNumber" in b) data.contactNumber = String(b.contactNumber).replace(/\D/g, "");
   if ("quantity" in b) data.quantity = Number(b.quantity) || 1;
+  if ("packageWeight" in b) data.packageWeight = (b.packageWeight === "" || b.packageWeight === null) ? null : Number(b.packageWeight);
   if ("price" in b) data.price = Number(b.price) || 0;
   if ("pincode" in b) data.pincode = String(b.pincode).replace(/\D/g, "");
   if ("altMobile" in b) data.altMobile = b.altMobile ? String(b.altMobile).replace(/\D/g, "").slice(-10) : null;
@@ -78,6 +87,21 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     if (!canAssign(g.user)) return bad("Only Admin / Super Admin can assign Dealer", 403);
     data.dealerId = b.dealerId ? Number(b.dealerId) : null;
     data.dealerAssignDate = b.dealerId ? new Date() : null;
+  }
+  // GPO Done LOCK (server-side): Agent/Dealer/Viewer cannot change status,
+  // amount, address or any other field on a GPO Done order — only append a
+  // remark. SUPER_ADMIN / MANAGER / ZM (role or this order's zmId) may edit
+  // and unlock (change status away from GPO Done).
+  const isManagerRole = ["SUPER_ADMIN", "MANAGER", "ZM", "ZONE_MANAGER"].includes(g.user.role) || (current as any).zmId === g.user.id;
+  if ((current as any).orderStatus === "GPO Done" && !isManagerRole) {
+    const norm = (v: any) => v == null ? "" : v instanceof Date ? v.toISOString().slice(0, 10) : String(v);
+    const changed = Object.keys(data).filter((k) =>
+      !["agentAssignDate", "dealerAssignDate"].includes(k) && norm((current as any)[k]) !== norm(data[k]));
+    const blocked = changed.filter((k) => k !== "remark");
+    if (blocked.length) return bad("GPO Done order lock hai — status/amount/address change nahi hoga. Manager/ZM/Super Admin unlock kar sakte hain. Sirf remark jod sakte hain.", 403);
+    delete data.agentAssignDate; delete data.dealerAssignDate;
+    if ("remark" in data && data.remark && (current as any).remark && !String(data.remark).startsWith(String((current as any).remark)))
+      data.remark = (current as any).remark + "\n" + data.remark; // append-only, never overwrite
   }
   // Snapshot before-state for rollback support
   const before: Record<string, any> = {};
@@ -104,6 +128,8 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     if (oldV !== newV) changes.push(label + ": " + (oldV == null ? "(blank)" : oldV) + " \u2192 " + (newV == null ? "(blank)" : newV));
   };
   if (data.orderStatus) changes.push("Status: " + cur.orderStatus + " \u2192 " + data.orderStatus);
+  if (cur.orderStatus === "GPO Done" && data.orderStatus && data.orderStatus !== "GPO Done")
+    changes.unshift("\uD83D\uDD13 GPO Done lock khula (unlock) — " + g.user.name + " ne status badla");
   if ("leadOwnerId" in data && data.leadOwnerId !== cur.leadOwnerId) {
     const oldName = cur.leadOwner?.name ?? null;
     const newName = data.leadOwnerId
@@ -143,8 +169,17 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   diffText("Payment Mode", "paymentMode");
   diffText("Product", "productName");
   diffNum("Quantity", "quantity");
+  diffNum("Weight (g)", "packageWeight");
   diffText("Mobile", "contactNumber");
   const updated = await prisma.order.update({ where: { id }, data });
+  // Sub Post Office has no column (only packageWeight was added to schema):
+  // persist selection as a history note, derived back in GET above.
+  if (typeof b.subPostOffice === "string" && b.subPostOffice.trim()) {
+    const prevSub = ((current as any).history || []).find((h: any) => String(h.remark || "").startsWith("Sub Post Office: "));
+    const prevName = prevSub ? String(prevSub.remark).slice("Sub Post Office: ".length).trim() : "";
+    if (prevName !== b.subPostOffice.trim())
+      await prisma.orderHistory.create({ data: { orderId: id, status: (data.orderStatus || cur.orderStatus), remark: "Sub Post Office: " + b.subPostOffice.trim().slice(0, 200), addedById: g.user.id, addedByName: g.user.name } });
+  }
   if (changes.length) await prisma.orderHistory.create({ data: { orderId: id, status: (data.orderStatus || cur.orderStatus), remark: changes.join("; "), addedById: g.user.id, addedByName: g.user.name } });
   // Phase 4-A: clean status-activity log (additive; never blocks the update).
   if (data.orderStatus) await logStatusActivity({
@@ -163,6 +198,36 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     await maybeSendMetaPurchase(id).catch(() => {});
   }
   return ok({ order: updated });
+}
+
+// Append-only actions from the order detail page. Remark adding stays
+// allowed even on a GPO Done (locked) order; it never overwrites.
+export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+  const g = requirePermission(req, "orders.edit");
+  if (g instanceof Response) return g;
+  const id = Number(params.id);
+  const current = await loadScoped(id, g.user);
+  if (current === null) return bad("Order not found", 404);
+  if (current === "forbidden") return bad("Forbidden", 403);
+  const b = await req.json().catch(() => ({}));
+  const cur: any = current;
+  if (b.action === "add-remark") {
+    const text = String(b.text || "").trim().slice(0, 2000);
+    if (!text) return bad("Remark khali hai");
+    const ist = new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true });
+    const line = "[" + g.user.name + " \u00B7 " + ist + " IST] " + text;
+    const remark = cur.remark ? String(cur.remark) + "\n" + line : line;
+    await prisma.order.update({ where: { id }, data: { remark } });
+    await prisma.orderHistory.create({ data: { orderId: id, status: cur.orderStatus, remark: "\u0930\u093F\u092E\u093E\u0930\u094D\u0915 \u091C\u094B\u0921\u093C\u093E: " + text, addedById: g.user.id, addedByName: g.user.name } });
+    await audit(g.user.id, "order.remark.add", "order", id, { text });
+    return ok({ remark });
+  }
+  if (b.action === "label-print") {
+    await prisma.orderHistory.create({ data: { orderId: id, status: cur.orderStatus, remark: "\uD83C\uDFF7\uFE0F India Post label print kiya" + (cur.indiaPostBooking?.barcode ? " (" + cur.indiaPostBooking.barcode + ")" : ""), addedById: g.user.id, addedByName: g.user.name } });
+    await audit(g.user.id, "order.label.print", "order", id, {});
+    return ok({ success: true });
+  }
+  return bad("Unknown action");
 }
 
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {

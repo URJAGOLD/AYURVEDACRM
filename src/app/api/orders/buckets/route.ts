@@ -2,71 +2,98 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requirePermission, ok } from "@/lib/apiHelpers";
 import { can, scopeFilter } from "@/lib/permissions";
-import { TERMINAL_STATUSES, BUCKET_MAP } from "@/lib/statuses";
+import {
+  BUCKET_MAP, CHIPS, chipWhere, istBounds,
+  buildOrdersWhere, needsRepeatPhones, resolveRepeatPhones,
+} from "@/lib/statuses";
+import { getCrmSettings } from "@/lib/settings";
 
 export const runtime = "nodejs";
 
-// Workflow bucket counts. Honours SAME data-scoping + filters as the orders list,
-// EXCEPT the status grouping itself.
-// BUCKET_MAP now imported from @/lib/statuses (single source of truth).
-
+// Chip + bucket counts for Manage Orders. Base where = SAME buildOrdersWhere as
+// the list, minus the chip itself (excludeChip), so chips[key] === list total
+// when that chip is selected with the same other filters. RBAC scope applies
+// to every count. Legacy fields (buckets/byStatus/assigned/worked/untouched/
+// overdue/actionRequired/tomorrow/total) keep their old meanings for other
+// consumers; `chips` and `options` are the new Manage-Orders payload.
 export async function GET(req: NextRequest) {
   const g = requirePermission(req, "orders.view");
   if (g instanceof Response) return g;
   const { user } = g;
   const sp = req.nextUrl.searchParams;
-  const where: any = { isDeleted: false };
-  Object.assign(where, scopeFilter(user));
+  const scope = scopeFilter(user);
+  const viewAll = can(user, "orders.viewAll");
+  const bounds = istBounds();
+  const { preferences } = await getCrmSettings();
+  const repeatPhones = needsRepeatPhones(sp) ? await resolveRepeatPhones(prisma, scope) : null;
+  const base = buildOrdersWhere(sp, {
+    scope, userId: user.id, viewAll, bounds, repeatPhones,
+    highValueThreshold: preferences.highValueThreshold, excludeChip: true,
+  });
 
-  const eq = (k: string, f: string) => { const v = sp.get(k); if (v) where[f] = v; };
-  const num = (k: string, f: string) => { const v = sp.get(k); if (v) where[f] = Number(v); };
-  const contains = (k: string, f: string) => { const v = sp.get(k); if (v) where[f] = { contains: v, mode: "insensitive" }; };
-  eq("payment", "paymentStatus"); eq("pincode", "pincode"); eq("product", "productName"); eq("paymentMode", "paymentMode");
-  { const v = sp.get("onlinePaidOnly"); if (v === "1") where.onlinePaid = { gt: 0 }; }
-  { const v = sp.get("minValue"); if (v && Number(v) > 0) where.totalAmount = { gte: Number(v) }; }
-  { const v = sp.get("shipStatus"); if (v) { const arr = v.split(",").map((x) => x.trim()).filter(Boolean); if (arr.length) where.trackingStage = { in: arr }; } }
-  num("stateId", "stateId"); num("districtId", "districtId"); num("dealerId", "dealerId"); num("zm", "zmId");
-  { const and: any[] = [];
-    { const v = sp.get("phone"); if (v) and.push({ OR: [{ contactNumber: { contains: v } }, { altMobile: { contains: v } }] }); }
-    { const v = sp.get("source"); if (v) and.push({ OR: [{ source: v }, { sourceTags: { contains: '"' + v + '"' } }] }); }
-    if (and.length) where.AND = and; }
-  contains("orderId", "orderCode"); contains("city", "city"); contains("customer", "customerName");
-  if (can(user, "orders.viewAll")) { const lo = sp.get("leadOwner"); if (lo === "0") where.leadOwnerId = null; else if (lo) where.leadOwnerId = Number(lo); }
-  const range = (fromK: string, toK: string, f: string) => { const from = sp.get(fromK), to = sp.get(toK); if (from || to) where[f] = { ...(from ? { gte: new Date(from + "T00:00:00.000+05:30") } : {}), ...(to ? { lte: new Date(to + "T23:59:59.999+05:30") } : {}) }; };
-  range("orderFrom", "orderTo", "dateTime"); range("followFrom", "followTo", "followUpDate"); range("assignFrom", "assignTo", "agentAssignDate");
-  if (sp.get("hideActivities") === "1" && !sp.get("source")) where.source = { notIn: ["Discount Lead", "WhatsApp", "Abandoned Cart"] };
+  // --- chip counts (shared chipWhere definitions) ---
+  const chipCounts = await Promise.all(CHIPS.map(async (c) => {
+    const frag = chipWhere(c.key, { userId: user.id, viewAll, bounds });
+    const where = frag ? { ...base, AND: [...(base.AND || []), frag] } : base;
+    return [c.key, await prisma.order.count({ where })] as const;
+  }));
+  const chips: Record<string, number> = Object.fromEntries(chipCounts);
 
-  const grouped = await prisma.order.groupBy({ by: ["orderStatus"], where, _count: { _all: true } });
-  const rawByStatus: Record<string, number> = {};
+  // --- legacy bucket payload (unchanged semantics, now on the shared base) ---
+  const grouped = await prisma.order.groupBy({ by: ["orderStatus"], where: base, _count: { _all: true } });
+  const byStatus: Record<string, number> = {};
   let total = 0;
-  for (const row of grouped) { const c = row._count._all; rawByStatus[row.orderStatus || "Unknown"] = c; total += c; }
-
+  for (const row of grouped) { const c = row._count._all; byStatus[row.orderStatus || "Unknown"] = c; total += c; }
   const buckets: Record<string, number> = {};
   let mapped = 0;
   for (const [bucket, statuses] of Object.entries(BUCKET_MAP)) {
-    const c = statuses.reduce((s, st) => s + (rawByStatus[st] || 0), 0);
+    const c = statuses.reduce((s, st) => s + (byStatus[st] || 0), 0);
     buckets[bucket] = c; mapped += c;
   }
-  const other = total - mapped;
-  if (other > 0) buckets["Other"] = other;
-
+  if (total - mapped > 0) buckets["Other"] = total - mapped;
   const newCount = buckets["New"] || 0;
-  const assigned = total;
-  const untouched = newCount;
-  const worked = assigned - newCount;
 
-  const istNow = new Date(Date.now() + 5.5 * 3600 * 1000);
-  const _day = istNow.toISOString().slice(0, 10);
-  const todayStart = new Date(_day + "T00:00:00.000+05:30");
-  const todayEnd = new Date(_day + "T23:59:59.999+05:30");
-  const tomStart = new Date(todayStart.getTime() + 86400000);
-  const tomEnd = new Date(todayEnd.getTime() + 86400000);
-  const TERMINAL = TERMINAL_STATUSES;
-  const [overdue, actionRequired, tomorrow] = await Promise.all([
-    prisma.order.count({ where: { ...where, followUpDate: { not: null, lt: todayStart }, orderStatus: { notIn: TERMINAL } } }),
-    prisma.order.count({ where: { ...where, OR: [ { orderStatus: "New" }, { followUpDate: { lte: todayEnd }, orderStatus: { notIn: TERMINAL } } ] } }),
-    prisma.order.count({ where: { ...where, followUpDate: { gte: tomStart, lte: tomEnd }, orderStatus: { notIn: TERMINAL } } }),
-  ]);
+  // --- filter option lists from data (scoped, distinct) ---
+  const scopedWhere: any = { isDeleted: false, ...scope };
+  const distinct = async (field: string, extra: any = {}) => {
+    const rows = await prisma.order.findMany({
+      where: { ...scopedWhere, [field]: { not: null }, ...extra },
+      select: { [field]: true } as any, distinct: [field] as any, take: 500,
+    });
+    return rows.map((r: any) => r[field]).filter((v: any) => v && String(v).trim()).map(String).sort();
+  };
+  const [products, couriers, shipmentStages, shippingStatuses, ipTracking, ipBookingStatus, sourcesRaw] =
+    await Promise.all([
+      distinct("productName"),
+      distinct("courierName"),
+      distinct("trackingStage"),
+      distinct("shippingStatus"),
+      prisma.indiaPostBooking.findMany({
+        where: { trackingStatus: { not: null }, order: scopedWhere },
+        select: { trackingStatus: true }, distinct: ["trackingStatus"], take: 200,
+      }).then((r) => r.map((x) => x.trackingStatus as string).filter(Boolean)),
+      prisma.indiaPostBooking.findMany({
+        where: { order: scopedWhere },
+        select: { status: true }, distinct: ["status"], take: 50,
+      }).then((r) => r.map((x) => x.status).filter(Boolean)),
+      distinct("source"),
+    ]);
+  const options = {
+    products,
+    // "India Post" pseudo-courier first when bookings exist (builder understands it).
+    couriers: [...(ipBookingStatus.length ? ["India Post"] : []), ...couriers.filter((c) => c !== "India Post")],
+    shipment: Array.from(new Set([...shipmentStages, ...shippingStatuses])).sort(),
+    postOffice: Array.from(new Set([...ipTracking, ...ipBookingStatus])).sort(),
+    sources: sourcesRaw,
+  };
 
-  return ok({ buckets, byStatus: rawByStatus, assigned, worked, untouched, overdue, actionRequired, tomorrow, total });
+  return ok({
+    chips, options,
+    buckets, byStatus,
+    assigned: total, worked: total - newCount, untouched: newCount,
+    overdue: chips["overdue"] || 0,
+    actionRequired: chips["action"] || 0,
+    tomorrow: chips["tomorrow"] || 0,
+    total,
+  });
 }

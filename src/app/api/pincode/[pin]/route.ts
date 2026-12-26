@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requirePermission, ok } from "@/lib/apiHelpers";
-import { lookupBundledPincode } from "@/lib/pincodeData";
+import { lookupBundledPincode, lookupBundledPincodeOffices } from "@/lib/pincodeData";
 
 export const runtime = "nodejs";
 
@@ -19,5 +19,7 @@ export async function GET(req: NextRequest, { params }: { params: { pin: string 
     ? { place: geo.place, district: geo.district, state: geo.state }
     : lookupBundledPincode(pin);
   if (!hit) return ok({ found: false });
-  return ok({ found: true, place: hit.place, district: hit.district, state: hit.state, city: hit.district });
+  const offices = lookupBundledPincodeOffices(pin);
+  if (hit.place && !offices.some((o) => o.place === hit.place)) offices.unshift(hit);
+  return ok({ found: true, place: hit.place, district: hit.district, state: hit.state, city: hit.district, offices });
 }
