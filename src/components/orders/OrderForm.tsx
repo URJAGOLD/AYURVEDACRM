@@ -291,7 +291,7 @@ export function OrderForm({ orderId }: { orderId?: string }) {
   }
 
   return (
-    <div className="p-4 md:p-6 max-w-5xl mx-auto">
+    <div className="w-full p-3 sm:p-4 xl:p-6">
       <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
         <div className="flex items-center gap-3">
           <button className="rounded-lg px-3 py-2 text-sm font-semibold text-white shadow-sm hover:shadow-md hover:brightness-110 transition" style={{background:"linear-gradient(135deg,#94a3b8,#64748b)"}} onClick={() => router.push("/orders")}>Back</button>
@@ -344,18 +344,18 @@ export function OrderForm({ orderId }: { orderId?: string }) {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-3 2xl:grid-cols-4 gap-4 items-start">
+        <div className="lg:col-span-2 2xl:col-span-3 space-y-4 min-w-0">
         <div className="card p-4">
           <div className="-mx-4 -mt-4 mb-4 px-4 py-3 rounded-t-xl text-white font-bold flex items-center gap-2 shadow-sm" style={{background:"linear-gradient(135deg,#2563EB,#06B6D4)"}}><span>{"\uD83D\uDC64"}</span>Customer & Order</div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
             <F label="Customer Name"><input className="input" value={form.customerName} onChange={(e) => set("customerName", e.target.value)} /></F>
             <div className="border-l-[3px] pl-2" style={{borderColor:"#3b82f6"}}><label className="label" style={{color:"#3b82f6"}}>Contact Number</label><input className="input" value={form.contactNumber} onChange={(e) => set("contactNumber", e.target.value)} placeholder="10 digits" />{String(form.contactNumber || "").replace(/\D/g, "").length >= 10 && <a className="text-[11px] text-brand-dark hover:underline" href={"tel:+91" + String(form.contactNumber).replace(/\D/g, "").slice(-10)}>Call this number</a>}</div>
             <F label="Alternate Mobile (optional)"><input className="input" value={form.altMobile} onChange={(e) => set("altMobile", e.target.value)} placeholder="10 digits" /></F>
             <F label="Email (optional)"><input className="input" value={form.email} onChange={(e) => set("email", e.target.value)} /></F>
             <F label="Product"><input className="input" value={form.productName} onChange={(e) => set("productName", e.target.value)} /></F>
             <F label="Quantity"><input className="input" type="number" value={form.quantity} onChange={(e) => set("quantity", e.target.value)} /></F>
-            <div className="md:col-span-2"><F label="Address"><textarea className="input" rows={2} value={form.address} onChange={(e) => set("address", e.target.value)} /></F></div>
+            <div className="md:col-span-2 xl:col-span-3"><F label="Address"><textarea className="input" rows={2} value={form.address} onChange={(e) => set("address", e.target.value)} /></F></div>
             <div>
               <label className="label" style={{color:"#6366f1"}}>Pincode</label>
               <input className="input" value={form.pincode} onChange={(e) => onPincode(e.target.value)} placeholder="6 digits" />
@@ -367,7 +367,7 @@ export function OrderForm({ orderId }: { orderId?: string }) {
             <F label="Source"><select className="input" value={form.source} onChange={(e) => set("source", e.target.value)}>{sourceOptions.map((s) => <option key={s} value={s}>{s}</option>)}</select></F>
             <F label="Status"><select className="input" value={form.orderStatus} onChange={(e) => { set("orderStatus", e.target.value); set("followUpDate", ""); }}>{(form.orderStatus && !statuses.includes(form.orderStatus) ? [form.orderStatus, ...statuses] : statuses).map((s) => <option key={s} value={s}>{s}</option>)}</select></F>
             {needsFollowUp && (
-              <div className={"md:col-span-2 rounded-xl border-2 p-3 " + (form.orderStatus === "Callback" ? "border-orange-300 bg-orange-50" : form.orderStatus === "Future Delivery" ? "border-blue-300 bg-blue-50" : "border-amber-300 bg-amber-50")}>
+              <div className={"md:col-span-2 xl:col-span-3 rounded-xl border-2 p-3 " + (form.orderStatus === "Callback" ? "border-orange-300 bg-orange-50" : form.orderStatus === "Future Delivery" ? "border-blue-300 bg-blue-50" : "border-amber-300 bg-amber-50")}>
                 <label className={"block text-xs font-bold mb-1 " + (form.orderStatus === "Callback" ? "text-orange-700" : form.orderStatus === "Future Delivery" ? "text-blue-700" : "text-amber-700")}>
                   {isOptional ? "🔔 " : "📅 "}{fuLabel}{!isOptional && <span className="text-red-500 ml-1">*</span>}
                   {maxDateStr && <span className="ml-2 text-xs font-normal text-gray-400">(Today to {maxDateStr})</span>}
@@ -382,12 +382,12 @@ export function OrderForm({ orderId }: { orderId?: string }) {
               </div>
             )}
             {!needsFollowUp && form.followUpDate && (
-              <div className="md:col-span-2 text-xs text-gray-400 flex items-center gap-2">
+              <div className="md:col-span-2 xl:col-span-3 text-xs text-gray-400 flex items-center gap-2">
                 <span>Existing follow-up: <b>{new Date(form.followUpDate + "T00:00:00").toLocaleDateString("en-IN")}</b></span>
                 <button type="button" className="text-red-400 hover:underline" onClick={() => set("followUpDate", "")}>Clear</button>
               </div>
             )}
-            <div className="md:col-span-2"><F label="Remark"><textarea className="input" rows={2} value={form.remark} onChange={(e) => set("remark", e.target.value)} /></F></div>
+            <div className="md:col-span-2 xl:col-span-3"><F label="Remark"><textarea className="input" rows={2} value={form.remark} onChange={(e) => set("remark", e.target.value)} /></F></div>
           </div>
         </div>
 
