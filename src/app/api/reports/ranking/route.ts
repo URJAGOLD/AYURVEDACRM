@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth, ok } from "@/lib/apiHelpers";
+import { canSeeFreshRecycleAllocation } from "@/lib/permissions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -72,6 +73,38 @@ function aggregate(orders: any[], statuses: string[]): { rows: Row[]; kul: any }
   return { rows, kul };
 }
 
+// Fresh/Recycle baant ka suggestion — Pipeline ranking ke band hisaab se:
+// Top 3 = 70% Fresh / 30% Recycle, beech wale = 50/50, neeche wale
+// (baaki agents ka bottom third) = 30% Fresh / 70% Recycle.
+// Kul agent 3 ya kam hon to sab Top band me.
+// Ye data SIRF Super Admin / Manager (Admin) ko jata hai — agent ko API
+// response me allocation field milta hi nahi (Ravi ka niyam, 26 Dec 2026).
+function freshRecycleAllocation(pipelineRows: Row[]) {
+  const agents = pipelineRows.filter((r) => r.agentId != null);
+  const n = agents.length;
+  const bottomCount = n > 3 ? Math.ceil((n - 3) / 3) : 0;
+  const rows = agents.map((r, i) => {
+    const rank = i + 1;
+    const band = n <= 3 || rank <= 3 ? "top" : rank > n - bottomCount ? "bottom" : "middle";
+    const freshPercent = band === "top" ? 70 : band === "middle" ? 50 : 30;
+    return {
+      rank,
+      agentId: r.agentId,
+      agent: r.agent,
+      band,
+      bandLabel: band === "top" ? "ऊपर वाले (Top)" : band === "middle" ? "बीच वाले (Middle)" : "नीचे वाले (Bottom)",
+      freshPercent,
+      recyclePercent: 100 - freshPercent,
+      freshPer10: freshPercent / 10,
+      recyclePer10: (100 - freshPercent) / 10,
+      orders: r.orders,
+      total: r.total,
+      average: r.average,
+    };
+  });
+  return { basedOn: "pipeline", totalAgents: n, rows };
+}
+
 export async function GET(req: NextRequest) {
   const g = requireAuth(req);
   if (g instanceof Response) return g;
@@ -132,11 +165,17 @@ export async function GET(req: NextRequest) {
   const pipeline = aggregate(pipelineOrders, PIPELINE_STATUSES);
   const delivered = aggregate(deliveredOrders, DELIVERED_STATUSES);
 
-  return ok({
+  const body: any = {
     from, to,
     pipelineStatuses: PIPELINE_STATUSES,
     deliveredStatuses: DELIVERED_STATUSES,
     pipeline,
     delivered,
-  });
+  };
+  // Server-side gate: allocation sirf Super Admin / Manager (Admin) ko.
+  // Agent/Viewer/Dealer ke response me ye field hota hi nahi.
+  if (canSeeFreshRecycleAllocation(g.user)) {
+    body.allocation = freshRecycleAllocation(pipeline.rows);
+  }
+  return ok(body);
 }

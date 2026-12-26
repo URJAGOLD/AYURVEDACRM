@@ -116,6 +116,19 @@ export function canAssign(user: AuthUser | null | undefined): boolean {
   return user.role === "SUPER_ADMIN" || user.role === "MANAGER";
 }
 
+/**
+ * Fresh/Recycle allocation suggestion (Ranking page) — Ravi ka niyam
+ * (26 Dec 2026): ye sirf Admin, Super Admin aur Manager ko dikhna chahiye,
+ * agent ko khud ko nahi. Is CRM me alag "ADMIN" role nahi hai — MANAGER hi
+ * "Admin" hai (canAssign wali paribhasha), isliye gate role-based hai:
+ * SUPER_ADMIN + MANAGER. AGENT / VIEWER / DEALER ko kabhi nahi, chahe unki
+ * koi permission flag ON ho. API isi check se allocation data bhejta hi nahi.
+ */
+export function canSeeFreshRecycleAllocation(user: AuthUser | null | undefined): boolean {
+  if (!user) return false;
+  return user.role === "SUPER_ADMIN" || user.role === "MANAGER";
+}
+
 /** Phase 2A: Settings (CRM Control Center) is restricted to SUPER_ADMIN only. */
 export function isSuperAdmin(user: AuthUser | null | undefined): boolean {
   return !!user && user.role === "SUPER_ADMIN";

@@ -155,6 +155,69 @@ function RankTable({ title, subtitle, statuses, data, headerGrad, headerDark }: 
   );
 }
 
+// Fresh/Recycle baant ka suggestion — ye section API se sirf Super Admin /
+// Manager (Admin) ko aata hai; agent ke response me allocation hota hi nahi,
+// isliye agent ko ye dikhta hi nahi (Ravi ka niyam, 26 Dec 2026).
+function AllocationSection({ allocation, from, to }: { allocation: any; from: string; to: string }) {
+  const rows: any[] = allocation?.rows || [];
+  const bandChip: Record<string, string> = {
+    top: "bg-yellow-100 text-yellow-800",
+    middle: "bg-blue-100 text-blue-700",
+    bottom: "bg-red-100 text-red-700",
+  };
+  return (
+    <div className="card p-4 mb-4" style={{ border: "2px dashed #f59e0b" }}>
+      <h2 className="font-bold text-gray-900 text-base">🎯 Fresh / Recycle Baant — sirf Admin/Manager ke liye</h2>
+      <p className="text-xs text-gray-500 mb-1">
+        Ye suggestion upar chune hue period ({from} se {to}) ki <b>Pipeline ranking</b> par based hai.
+        Fresh = nayi garam lead, Recycle = purani convert-na-hui lead (callback / hold / re-attempt).
+        Upar wale (Top 3) ko 70% Fresh, beech walo ko 50–50, neeche walo ko 70% Recycle do.
+        {allocation?.totalAgents > 0 && allocation.totalAgents <= 3
+          ? " Kul agent 3 ya kam hain, isliye sab Top band me hain."
+          : ""}
+      </p>
+      <p className="text-[11px] text-amber-700 font-semibold mb-3">🔒 Ye hissa agent ko nahi dikhta — sirf Admin, Super Admin aur Manager ko dikhta hai.</p>
+      {rows.length === 0 ? (
+        <div className="py-6 text-center text-gray-400 text-sm">
+          Is period me ranking ka data nahi hai — order bante hi kis agent ko kitni Fresh / Recycle deni hai, suggestion yahan aa jayega.
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="text-sm w-full min-w-[760px]">
+            <thead>
+              <tr style={{ background: "linear-gradient(135deg,#92400e,#d97706)", color: "#fff" }}>
+                <th className="px-2 py-2 text-left rounded-tl-lg">Rank</th>
+                <th className="px-2 py-2 text-left">Agent</th>
+                <th className="px-2 py-2 text-left">Band</th>
+                <th className="px-2 py-2 text-right">Fresh %</th>
+                <th className="px-2 py-2 text-right">Recycle %</th>
+                <th className="px-2 py-2 text-left rounded-tr-lg">Har 10 lead me</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r: any) => (
+                <tr key={r.agentId + "-" + r.rank} className="border-t border-gray-100">
+                  <td className="px-2 py-2 whitespace-nowrap">
+                    {r.rank <= 10 ? KEYCAP[r.rank - 1] : <span className="text-gray-400 font-semibold">#{r.rank}</span>}
+                    {r.rank <= 3 ? " " + MEDAL[r.rank - 1] : ""}
+                  </td>
+                  <td className="px-2 py-2 font-semibold text-gray-900 whitespace-nowrap">{r.agent}</td>
+                  <td className="px-2 py-2 whitespace-nowrap">
+                    <span className={"text-[11px] px-2 py-0.5 rounded-full font-bold " + (bandChip[r.band] || "bg-gray-100 text-gray-700")}>{r.bandLabel}</span>
+                  </td>
+                  <td className="px-2 py-2 text-right font-extrabold text-emerald-600">{r.freshPercent}%</td>
+                  <td className="px-2 py-2 text-right font-extrabold text-amber-700">{r.recyclePercent}%</td>
+                  <td className="px-2 py-2 text-gray-700 whitespace-nowrap">{r.freshPer10} Fresh, {r.recyclePer10} Recycle</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function LiveStatusBoard() {
   const today = istToday();
   const [preset, setPreset] = useState<"aaj" | "kal" | "custom">("aaj");
@@ -241,6 +304,9 @@ export default function LiveStatusBoard() {
             headerGrad="linear-gradient(135deg,#f59e0b,#fbbf24)"
             headerDark
           />
+          {data.allocation && (
+            <AllocationSection allocation={data.allocation} from={data.from} to={data.to} />
+          )}
         </>
       )}
     </div>
