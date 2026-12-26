@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/apiClient";
 import { INDIA_MAP } from "@/lib/indiaStates";
+import LiveStatusBoard from "@/components/reports/LiveStatusBoard";
 function mapColor(n: number) { if (!n) return "#eef2f7"; if (n < 10) return "#bbf7d0"; if (n < 20) return "#86efac"; if (n < 40) return "#22c55e"; return "#15803d"; }
 const MAP_LEGEND: [string, string][] = [["0", "#eef2f7"], ["1-9", "#bbf7d0"], ["10-19", "#86efac"], ["20-39", "#22c55e"], ["40+", "#15803d"]];
 
@@ -86,8 +87,10 @@ export default function ReportsPage() {
     <div className="p-4 md:p-6">
       <div className="mb-4 rounded-2xl p-5 text-white shadow-lg" style={{ background: "linear-gradient(135deg,#0f172a,#1e293b)" }}>
         <h1 className="text-2xl font-extrabold">Reports &amp; Analytics</h1>
-        <p className="text-sm opacity-80 mt-0.5">Sales performance, sources, agents aur revenue ka pura analysis</p>
+        <p className="text-sm opacity-80 mt-0.5">Agent-wise Live Status — Pipeline aur Delivered ki live ranking, sales performance aur revenue ka pura analysis</p>
       </div>
+
+      <LiveStatusBoard />
 
       <div className="card p-3 mb-4">
         <div className="flex flex-wrap gap-2 mb-3">

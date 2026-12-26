@@ -146,6 +146,7 @@ function OrdersInner() {
   const urlSearch = searchParams.get("search") || "";
   const urlChip = searchParams.get("chip") || "";
   const urlQueue = searchParams.get("queue") || "";
+  const urlLeadOwner = searchParams.get("leadOwner") || "";
 
   const [form, setForm] = useState<Filters>(EMPTY);
   const [applied, setApplied] = useState<Filters>(EMPTY);
@@ -217,15 +218,15 @@ function OrdersInner() {
   const didLand = useRef(false);
   useEffect(() => {
     if (didLand.current) return;
-    const hasUrl = !!(urlSearch || urlChip || urlQueue);
+    const hasUrl = !!(urlSearch || urlChip || urlQueue || urlLeadOwner);
     if (!hasUrl && !crmFetched) return;
     didLand.current = true;
     try {
       if (hasUrl) {
         const c = CHIP_KEYS.includes(urlChip) ? urlChip
           : CHIP_KEYS.includes(urlQueue) ? urlQueue
-          : urlSearch ? "all" : "action";
-        const f: Filters = { ...EMPTY, search: urlSearch };
+          : (urlSearch || urlLeadOwner) ? "all" : "action";
+        const f: Filters = { ...EMPTY, search: urlSearch, leadOwner: urlLeadOwner };
         setForm(f); setApplied(f); setChip(c); setPage(1);
       } else {
         const s = JSON.parse(sessionStorage.getItem("ph_orders_state") || "null");
