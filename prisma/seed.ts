@@ -3,7 +3,6 @@
  */
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
-import { buildOrderCode } from "../src/lib/excel";
 
 const prisma = new PrismaClient();
 
@@ -33,40 +32,25 @@ async function main() {
   for (const d of DISTRICTS) await prisma.district.upsert({ where:{id:d.id}, update:{name:d.name,stateId:d.stateId}, create:d });
   for (const name of SOURCES) await prisma.source.upsert({ where:{name}, update:{}, create:{name} });
 
-  if ((await prisma.dealer.count()) === 0) {
-    await prisma.dealer.createMany({ data:[
-      {name:"Jaipur Hub",city:"Jaipur",stateId:21},
-      {name:"Delhi Hub",city:"Delhi",stateId:32},
-    ]});
-  }
-
-  const email = process.env.SUPERADMIN_EMAIL || "admin@amriayurveda.in";
-  const password = process.env.SUPERADMIN_PASSWORD || "ChangeThisOnFirstLogin@123";
+  const email = process.env.SUPERADMIN_EMAIL;
+  const password = process.env.SUPERADMIN_PASSWORD;
   const name = process.env.SUPERADMIN_NAME || "Super Admin";
-  const passwordHash = await bcrypt.hash(password, 10);
-  await prisma.user.upsert({
-    where:{email},
-    update:{ role:"SUPER_ADMIN", isActive:true },
-    create:{ name, email, passwordHash, role:"SUPER_ADMIN", isActive:true, mustChangePw:true },
-  });
-  console.log("SUPER_ADMIN:", email, "(password from .env)");
-
-  if ((await prisma.order.count()) === 0) {
-    const demo = [
-      {customerName:"Anil Tapre",contactNumber:"9346326862",city:"Bhododa",stateId:24,pincode:"504309",source:"Pincode"},
-      {customerName:"Rahul Verma",contactNumber:"9876543210",city:"Jaipur",stateId:21,districtId:2101,pincode:"302012",source:"IND"},
-      {customerName:"Sunil Kumar",contactNumber:"9812345678",city:"Amritsar",stateId:20,districtId:2001,pincode:"143001",source:"WHATSAPP"},
-    ];
-    let seq = 349317;
-    for (const d of demo as any[]) {
-      await prisma.order.create({ data:{
-        orderCode: buildOrderCode(seq++), customerName:d.customerName, contactNumber:d.contactNumber,
-        productName:"Sutra Gold+", quantity:1, price:999, address:d.city, city:d.city,
-        stateId:d.stateId, districtId:d.districtId, pincode:d.pincode, source:d.source,
-        orderStatus:"New", paymentStatus:"Pending",
-      }});
-    }
+  if (email && password) {
+    const passwordHash = await bcrypt.hash(password, 10);
+    await prisma.user.upsert({
+      where:{email},
+      update:{ name, passwordHash, role:"SUPER_ADMIN", isActive:true },
+      create:{ name, email, passwordHash, role:"SUPER_ADMIN", isActive:true, mustChangePw:false },
+    });
+    await prisma.user.updateMany({
+      where: { role: "SUPER_ADMIN", email: { not: email } },
+      data: { isActive: false },
+    });
+    console.log("SUPER_ADMIN:", email, "(password from .env)");
+  } else {
+    console.log("SUPERADMIN_EMAIL/SUPERADMIN_PASSWORD not set; admin seed skipped.");
   }
+
   console.log("Seed complete.");
 }
 main().catch(e=>{console.error(e);process.exit(1);}).finally(()=>prisma.$disconnect());
