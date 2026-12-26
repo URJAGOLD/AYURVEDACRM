@@ -80,8 +80,8 @@ export async function POST(req: NextRequest) {
     if (mapped.stage) { data.trackingStage = mapped.stage; data.lastTrackedAt = new Date(); }
     if (mapped.crmStatus) data.orderStatus = mapped.crmStatus;
     await prisma.order.update({ where: { id: order.id }, data });
-    await prisma.orderHistory.create({ data: { orderId: order.id, status: "Webhook: " + (mapped.stage || currentStatus) + (mapped.crmStatus ? " -> " + mapped.crmStatus : "") } });
-    if (mapped.crmStatus) await logStatusActivity({ orderId: order.id, previousStatus: order.orderStatus, newStatus: mapped.crmStatus, source: "webhook", changedById: null, leadOwnerId: order.leadOwnerId, dealerId: order.dealerId });
+    await prisma.orderHistory.create({ data: { orderId: order.id, status: "Webhook: " + (mapped.stage || currentStatus) + (mapped.crmStatus ? " -> " + mapped.crmStatus : ""), addedByName: "Shiprocket" } });
+    if (mapped.crmStatus) await logStatusActivity({ orderId: order.id, previousStatus: order.orderStatus, newStatus: mapped.crmStatus, source: "webhook", changedById: null, changedByName: "Shiprocket", leadOwnerId: order.leadOwnerId, dealerId: order.dealerId });
     await logWebhook(event, body, awb, order.id, srOrderId, "updated", "status -> " + (mapped.crmStatus || currentStatus));
     // Meta CAPI: courier Delivered (GPO Delivered) -> Purchase (deduped).
     if (mapped.crmStatus && META_CAPI_DELIVERED_STATUSES.includes(mapped.crmStatus)) {
@@ -95,8 +95,8 @@ export async function POST(req: NextRequest) {
     const order = await prisma.order.findFirst({ where: { shiprocketOrderId: srOrderId } });
     if (order) {
       await prisma.order.update({ where: { id: order.id }, data: { awbCode: awb, courierName: s(body?.courier_name) || order.courierName, orderStatus: "GPO Done", trackingStage: "AWB Assigned", lastTrackedAt: new Date() } });
-      await prisma.orderHistory.create({ data: { orderId: order.id, status: "Webhook: AWB Assigned - " + awb } });
-      await logStatusActivity({ orderId: order.id, previousStatus: order.orderStatus, newStatus: "GPO Done", source: "webhook", changedById: null, leadOwnerId: order.leadOwnerId, dealerId: order.dealerId });
+      await prisma.orderHistory.create({ data: { orderId: order.id, status: "Webhook: AWB Assigned - " + awb, addedByName: "Shiprocket" } });
+      await logStatusActivity({ orderId: order.id, previousStatus: order.orderStatus, newStatus: "GPO Done", source: "webhook", changedById: null, changedByName: "Shiprocket", leadOwnerId: order.leadOwnerId, dealerId: order.dealerId });
       await logWebhook(event, body, awb, order.id, srOrderId, "updated", "awb assigned");
       return NextResponse.json({ received: true, action: "awb_updated", orderId: order.id });
     }
@@ -148,7 +148,7 @@ export async function POST(req: NextRequest) {
         remark: "Auto-created from Shiprocket webhook (ORDER_CREATED)",
       },
     });
-    await prisma.orderHistory.create({ data: { orderId: created.id, status: "Webhook: ORDER_CREATED from Shiprocket Panel", remark: "SR order_id: " + srOrderId } });
+    await prisma.orderHistory.create({ data: { orderId: created.id, status: "Webhook: ORDER_CREATED from Shiprocket Panel", remark: "SR order_id: " + srOrderId, addedByName: "Shiprocket" } });
     await logWebhook(event, body, awb, created.id, srOrderId, "created", "new order id " + created.id);
     return NextResponse.json({ received: true, action: "order_created", orderId: created.id, orderCode });
   }
@@ -161,8 +161,8 @@ export async function POST(req: NextRequest) {
     ]}});
     if (order && !["Cancelled", "Final cancel"].includes(order.orderStatus)) {
       await prisma.order.update({ where: { id: order.id }, data: { orderStatus: "Cancelled", trackingStage: "Cancelled", lastTrackedAt: new Date() } });
-      await prisma.orderHistory.create({ data: { orderId: order.id, status: "Webhook: Shiprocket Cancelled", remark: s(body?.reason) || null } });
-      await logStatusActivity({ orderId: order.id, previousStatus: order.orderStatus, newStatus: "Cancelled", source: "webhook", changedById: null, leadOwnerId: order.leadOwnerId, dealerId: order.dealerId });
+      await prisma.orderHistory.create({ data: { orderId: order.id, status: "Webhook: Shiprocket Cancelled", remark: s(body?.reason) || null, addedByName: "Shiprocket" } });
+      await logStatusActivity({ orderId: order.id, previousStatus: order.orderStatus, newStatus: "Cancelled", source: "webhook", changedById: null, changedByName: "Shiprocket", leadOwnerId: order.leadOwnerId, dealerId: order.dealerId });
       await logWebhook(event, body, awb, order.id, srOrderId, "updated", "cancelled");
       return NextResponse.json({ received: true, action: "cancelled", orderId: order.id });
     }
@@ -178,8 +178,8 @@ export async function POST(req: NextRequest) {
         PICKUP: { trackingStage: "Pickup Scheduled" },
       };
       await prisma.order.update({ where: { id: order.id }, data: { ...stageMap[event], lastTrackedAt: new Date() } });
-      await prisma.orderHistory.create({ data: { orderId: order.id, status: "Webhook: " + event + (awb ? " / " + awb : "") } });
-      if (event === "RTO") await logStatusActivity({ orderId: order.id, previousStatus: order.orderStatus, newStatus: "RTO", source: "webhook", changedById: null, leadOwnerId: order.leadOwnerId, dealerId: order.dealerId });
+      await prisma.orderHistory.create({ data: { orderId: order.id, status: "Webhook: " + event + (awb ? " / " + awb : ""), addedByName: "Shiprocket" } });
+      if (event === "RTO") await logStatusActivity({ orderId: order.id, previousStatus: order.orderStatus, newStatus: "RTO", source: "webhook", changedById: null, changedByName: "Shiprocket", leadOwnerId: order.leadOwnerId, dealerId: order.dealerId });
       await logWebhook(event, body, awb, order.id, srOrderId, "updated", event + " stage set");
       return NextResponse.json({ received: true, action: "stage_updated", event, orderId: order.id });
     }

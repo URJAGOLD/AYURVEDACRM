@@ -13,6 +13,7 @@ async function loadScoped(id: number, user: any) {
     include: {
       state: { select: { name:true } }, district: { select: { name:true } },
       dealer: { select: { id:true, name:true } }, leadOwner: { select: { id:true, name:true } },
+      // addedBy {name} + addedByName snapshot scalar (survives user deletion) for the timeline.
       history: { orderBy: { createdAt: "desc" }, include: { addedBy: { select: { name:true } } } },
     },
   });
@@ -34,6 +35,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     where: { orderId: Number(params.id) },
     orderBy: { changedAt: "desc" },
     take: 100,
+    // changedBy {name} + changedByName snapshot scalar (survives user deletion).
     include: { changedBy: { select: { name: true } } },
   });
   return ok({ order: { ...order, statusActivity } });
@@ -86,30 +88,75 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const nv = data[k];
     after[k] = nv instanceof Date ? nv.toISOString() : nv;
   }
-  const updated = await prisma.order.update({ where: { id }, data });
-  if (data.orderStatus) await prisma.orderHistory.create({ data: { orderId: id, status: data.orderStatus, remark: b.remark || null, addedById: g.user.id } });
-  // Phase 4-A: clean status-activity log (additive; never blocks the update).
-  if (data.orderStatus) await logStatusActivity({
-    orderId: id,
-    previousStatus: (current as any).orderStatus,
-    newStatus: data.orderStatus,
-    source: "manual",
-    changedById: g.user.id,
-    leadOwnerId: ("leadOwnerId" in data ? data.leadOwnerId : (current as any).leadOwnerId),
-    dealerId: ("dealerId" in data ? data.dealerId : (current as any).dealerId),
-  });
-  // Phase 1: Order Timeline entry for Lead Owner assign / reassign.
-  if ("leadOwnerId" in data && data.leadOwnerId !== (current as any).leadOwnerId) {
-    const oldName = (current as any).leadOwner?.name ?? null;
+  // Order Timeline diff: what actually changed, with actor name snapshot.
+  const cur: any = current;
+  const changes: string[] = [];
+  const show = (v: any) => (v == null || v === "" ? "(blank)" : String(v).slice(0, 200));
+  const diffText = (label: string, key: string) => {
+    if (!(key in data)) return;
+    const oldV = cur[key] ?? null, newV = data[key] ?? null;
+    if (String(oldV ?? "") !== String(newV ?? "")) changes.push(label + ": " + show(oldV) + " \u2192 " + show(newV));
+  };
+  const diffNum = (label: string, key: string) => {
+    if (!(key in data)) return;
+    const oldV = cur[key] == null ? null : Number(cur[key]);
+    const newV = data[key] == null ? null : Number(data[key]);
+    if (oldV !== newV) changes.push(label + ": " + (oldV == null ? "(blank)" : oldV) + " \u2192 " + (newV == null ? "(blank)" : newV));
+  };
+  if (data.orderStatus) changes.push("Status: " + cur.orderStatus + " \u2192 " + data.orderStatus);
+  if ("leadOwnerId" in data && data.leadOwnerId !== cur.leadOwnerId) {
+    const oldName = cur.leadOwner?.name ?? null;
     const newName = data.leadOwnerId
       ? ((await prisma.user.findUnique({ where: { id: data.leadOwnerId }, select: { name: true } }))?.name ?? ("#" + data.leadOwnerId))
       : null;
-    let aremark: string;
-    if (!newName) aremark = "\uD83D\uDEAB Lead owner removed" + (oldName ? " (was " + oldName + ")" : "");
-    else if (!oldName) aremark = "\uD83E\uDDD1\u200D\uD83D\uDCBC Assigned \u2192 " + newName;
-    else aremark = "\uD83D\uDD01 Reassigned: " + oldName + " \u2192 " + newName;
-    await prisma.orderHistory.create({ data: { orderId: id, status: (data.orderStatus || (current as any).orderStatus), remark: aremark, addedById: g.user.id } });
+    if (!newName) changes.push("\uD83D\uDEAB Lead owner removed" + (oldName ? " (was " + oldName + ")" : ""));
+    else if (!oldName) changes.push("\uD83E\uDDD1\u200D\uD83D\uDCBC Assigned \u2192 " + newName);
+    else changes.push("\uD83D\uDD01 Reassigned: " + oldName + " \u2192 " + newName);
   }
+  if ("dealerId" in data && data.dealerId !== cur.dealerId) {
+    const oldName = cur.dealer?.name ?? null;
+    const newName = data.dealerId
+      ? ((await prisma.dealer.findUnique({ where: { id: data.dealerId }, select: { name: true } }))?.name ?? ("#" + data.dealerId))
+      : null;
+    changes.push("Dealer: " + show(oldName) + " \u2192 " + show(newName));
+  }
+  diffText("Remark", "remark");
+  diffText("Address", "address");
+  diffText("City", "city");
+  diffText("Pincode", "pincode");
+  if ("stateId" in data && data.stateId !== cur.stateId) {
+    const newName = data.stateId
+      ? ((await prisma.state.findUnique({ where: { id: data.stateId }, select: { name: true } }))?.name ?? ("#" + data.stateId))
+      : null;
+    changes.push("State: " + show(cur.state?.name ?? null) + " \u2192 " + show(newName));
+  }
+  if ("districtId" in data && data.districtId !== cur.districtId) {
+    const newName = data.districtId
+      ? ((await prisma.district.findUnique({ where: { id: data.districtId }, select: { name: true } }))?.name ?? ("#" + data.districtId))
+      : null;
+    changes.push("District: " + show(cur.district?.name ?? null) + " \u2192 " + show(newName));
+  }
+  diffNum("Price", "price");
+  diffNum("Total Amount", "totalAmount");
+  diffNum("Online Paid", "onlinePaid");
+  diffText("Payment Status", "paymentStatus");
+  diffText("Payment Mode", "paymentMode");
+  diffText("Product", "productName");
+  diffNum("Quantity", "quantity");
+  diffText("Mobile", "contactNumber");
+  const updated = await prisma.order.update({ where: { id }, data });
+  if (changes.length) await prisma.orderHistory.create({ data: { orderId: id, status: (data.orderStatus || cur.orderStatus), remark: changes.join("; "), addedById: g.user.id, addedByName: g.user.name } });
+  // Phase 4-A: clean status-activity log (additive; never blocks the update).
+  if (data.orderStatus) await logStatusActivity({
+    orderId: id,
+    previousStatus: cur.orderStatus,
+    newStatus: data.orderStatus,
+    source: "manual",
+    changedById: g.user.id,
+    changedByName: g.user.name,
+    leadOwnerId: ("leadOwnerId" in data ? data.leadOwnerId : cur.leadOwnerId),
+    dealerId: ("dealerId" in data ? data.dealerId : cur.dealerId),
+  });
   await audit(g.user.id, "order.update", "order", id, { changed: Object.keys(data), before, after });
   // Meta CAPI: Delivered / GPO Delivered -> Purchase (never blocks the update).
   if (data.orderStatus && META_CAPI_DELIVERED_STATUSES.includes(data.orderStatus)) {

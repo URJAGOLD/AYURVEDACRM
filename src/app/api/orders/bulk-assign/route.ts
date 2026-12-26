@@ -42,8 +42,8 @@ export async function POST(req: NextRequest) {
       else if (!oldName) remark = "\uD83E\uDDD1\u200D\uD83D\uDCBC Assigned \u2192 " + newOwnerName;
       else if (oldName === newOwnerName) return null;
       else remark = "\uD83D\uDD01 Reassigned: " + oldName + " \u2192 " + newOwnerName;
-      return { orderId: o.id, status: o.orderStatus, remark, addedById: g.user.id };
-    }).filter(Boolean) as { orderId: number; status: string; remark: string; addedById: number }[];
+      return { orderId: o.id, status: o.orderStatus, remark, addedById: g.user.id, addedByName: g.user.name };
+    }).filter(Boolean) as { orderId: number; status: string; remark: string; addedById: number; addedByName: string }[];
     if (histRows.length) await prisma.orderHistory.createMany({ data: histRows });
   }
   return ok({ updated: r.count });

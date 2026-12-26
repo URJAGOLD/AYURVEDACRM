@@ -4,22 +4,52 @@ import { requirePermission, ok, bad, audit } from "@/lib/apiHelpers";
 import { can, scopeFilter } from "@/lib/permissions";
 import {
   getIndiaPostConfig, barcodeStats, allocateBarcode, indiaPostApiStatus, indiaPostApiBook, indiaPostTrack,
+  indiaPostNotReadyMessage, extractIndiaPostEvents, applyIndiaPostTrackingEvents,
 } from "@/lib/indiaPost";
 
 export const runtime = "nodejs";
 
-// List bookings (recent first) or one order's booking with ?orderId=
+const BOOKING_INCLUDE = {
+  order: { select: { id: true, orderCode: true, customerName: true, contactNumber: true, address: true, city: true, pincode: true, orderStatus: true } },
+  trackingEvents: { orderBy: { eventAt: "desc" as const }, take: 20 },
+};
+
+// List bookings (recent first, optional ?q= search + ?status= filter)
+// or one order's booking with ?orderId=. Tracking events (latest 20) included.
 export async function GET(req: NextRequest) {
   const g = requirePermission(req, "indiapost.view");
   if (g instanceof Response) return g;
   const orderId = Number(req.nextUrl.searchParams.get("orderId") || 0);
   if (orderId) {
-    const booking = await prisma.indiaPostBooking.findUnique({ where: { orderId } });
+    const booking = await prisma.indiaPostBooking.findUnique({ where: { orderId }, include: BOOKING_INCLUDE });
     return ok({ booking });
   }
+  const q = (req.nextUrl.searchParams.get("q") || "").trim();
+  const status = (req.nextUrl.searchParams.get("status") || "").trim();
+  const and: any[] = [];
+  if (q) {
+    const or: any[] = [
+      { barcode: { contains: q, mode: "insensitive" } },
+      { order: { is: { customerName: { contains: q, mode: "insensitive" } } } },
+      { order: { is: { contactNumber: { contains: q } } } },
+      { order: { is: { orderCode: { contains: q, mode: "insensitive" } } } },
+    ];
+    if (/^\d+$/.test(q)) or.push({ orderId: Number(q) });
+    and.push({ OR: or });
+  }
+  if (status) {
+    and.push({
+      OR: [
+        { status },
+        { trackingStatus: { contains: status, mode: "insensitive" } },
+        { order: { is: { orderStatus: status } } },
+      ],
+    });
+  }
   const bookings = await prisma.indiaPostBooking.findMany({
+    where: and.length ? { AND: and } : undefined,
     orderBy: { id: "desc" }, take: 100,
-    include: { order: { select: { id: true, orderCode: true, customerName: true, contactNumber: true, city: true, pincode: true, orderStatus: true } } },
+    include: BOOKING_INCLUDE,
   });
   const config = await getIndiaPostConfig();
   const stats = await barcodeStats(config);
@@ -60,13 +90,10 @@ export async function POST(req: NextRequest) {
   if (mode === "api") {
     const st = indiaPostApiStatus(config);
     if (!st.ready) {
-      return bad(
-        "India Post API booking abhi chalu nahi hai: contract activation / whitelist approval pending hai" +
-        (st.hasGatewayKey ? "" : " aur INDIA_POST_GATEWAY_KEY env set nahi hai") +
-        (st.accountConfigured ? "" : ", account settings (Bulk Customer ID / Contract ID / Drop-off Office ID) bhi bharni hain") +
-        ". Manual barcode booking use karein.",
-        409
-      );
+      // Direct (INDIA_POST_CUSTOMER_ID + INDIA_POST_PASSWORD) or gateway
+      // (INDIA_POST_GATEWAY_KEY), plus enabled + account settings. Honest
+      // 409, nothing allocated or recorded as booked.
+      return bad(indiaPostNotReadyMessage(config), 409);
     }
   }
 
@@ -113,23 +140,29 @@ export async function POST(req: NextRequest) {
         bulk_reference: order.orderCode,
       });
       status = "API_BOOKED";
-      apiReference = String(result?.barcode_no || "") || null;
-      tariff = Number(result?.calculated_tariff) || null;
-      note = "API booking successful.";
+      apiReference = String(result?.barcode_no || result?.barcode || "") || null;
+      tariff = Number(result?.calculated_tariff ?? result?.tariff) || null;
+      note = "API booking successful (" + indiaPostApiStatus(config).mode + " mode).";
     } catch (e: any) {
       status = "API_FAILED";
       note = "API booking fail: " + String(e.message || e).slice(0, 300) + " Barcode allocate ho chuka hai; manual booking karein ya dobara try se pehle settings me next barcode check karein.";
     }
   }
 
-  const booking = order.indiaPostBooking
+  if (order.indiaPostBooking) {
+    // Re-booking a cancelled booking with a fresh barcode: old tracking
+    // events belong to the old barcode, clear them and reset tracking.
+    await prisma.indiaPostTrackingEvent.deleteMany({ where: { bookingId: order.indiaPostBooking.id } }).catch(() => {});
+  }
+  const bookingRow = order.indiaPostBooking
     ? await prisma.indiaPostBooking.update({
         where: { orderId },
-        data: { barcode, service, mode, status, weightGrams, lengthCm, breadthCm, heightCm, codAmount, tariff, apiReference, note, createdById: g.user.id },
+        data: { barcode, service, mode, status, weightGrams, lengthCm, breadthCm, heightCm, codAmount, tariff, apiReference, note, createdById: g.user.id, trackingStatus: null, currentLocation: null, lastTrackingAt: null },
       })
     : await prisma.indiaPostBooking.create({
         data: { orderId, barcode, service, mode, status, weightGrams, lengthCm, breadthCm, heightCm, codAmount, tariff, apiReference, note, createdById: g.user.id },
       });
+  const booking = await prisma.indiaPostBooking.findUnique({ where: { id: bookingRow.id }, include: BOOKING_INCLUDE });
 
   await prisma.order.update({
     where: { id: orderId },
@@ -154,7 +187,8 @@ export async function POST(req: NextRequest) {
 
 // Manual completion + tracking refresh, matching the original CRM:
 // action "manual-booked": parcel booked by hand at post office/portal ->
-// status MANUAL_BOOKED, order GPO Done. action "track": gateway tracking.
+// status MANUAL_BOOKED, order GPO Done. action "track": direct/gateway
+// tracking bulk; events are stored (deduped) and mapped like the webhook.
 export async function PATCH(req: NextRequest) {
   const g = requirePermission(req, "indiapost.view");
   if (g instanceof Response) return g;
@@ -167,7 +201,7 @@ export async function PATCH(req: NextRequest) {
 
   if (b.action === "manual-booked") {
     const tariff = b.tariff != null && Number.isFinite(Number(b.tariff)) ? Number(b.tariff) : booking.tariff;
-    const updated = await prisma.indiaPostBooking.update({
+    await prisma.indiaPostBooking.update({
       where: { orderId },
       data: { status: "MANUAL_BOOKED", tariff, note: String(b.note || "Manual booking complete (post office / portal). API booking nahi hui.").slice(0, 500) },
     });
@@ -179,28 +213,47 @@ export async function PATCH(req: NextRequest) {
       },
     }).catch(() => {});
     await audit(g.user.id, "indiapost.manual-booked", "order", orderId, { barcode: booking.barcode, tariff });
+    const updated = await prisma.indiaPostBooking.findUnique({ where: { orderId }, include: BOOKING_INCLUDE });
     return ok({ booking: updated });
   }
 
   if (b.action === "track") {
     const config = await getIndiaPostConfig();
     const st = indiaPostApiStatus(config);
-    if (!st.hasGatewayKey) return bad("Tracking abhi chalu nahi hai: INDIA_POST_GATEWAY_KEY env set nahi hai / whitelist pending hai.", 409);
+    if (!st.ready) {
+      // Honest pending state for both direct and gateway modes.
+      return bad("Tracking abhi chalu nahi hai. " + indiaPostNotReadyMessage(config), 409);
+    }
     try {
-      const parcel: any = await indiaPostTrack(booking.barcode);
-      const events = parcel?.tracking_details || parcel?.events || [];
-      const latest = Array.isArray(events) && events.length ? events[events.length - 1] : null;
-      const trackingStatus = String(
-        parcel?.del_status?.del_status || latest?.event_description || latest?.event || booking.trackingStatus || ""
-      ) || null;
-      const updated = await prisma.indiaPostBooking.update({
-        where: { orderId },
-        data: { trackingStatus, tariff: Number(parcel?.booking_details?.tariff) || booking.tariff },
-      });
-      if (trackingStatus) {
-        await prisma.order.update({ where: { id: orderId }, data: { shippingStatus: trackingStatus } }).catch(() => {});
+      const parcel: any = await indiaPostTrack(booking.barcode, config);
+      const events = extractIndiaPostEvents(parcel, booking.barcode);
+      const tariff = Number(parcel?.booking_details?.tariff ?? parcel?.tariff) || booking.tariff;
+      if (tariff !== booking.tariff) {
+        await prisma.indiaPostBooking.update({ where: { orderId }, data: { tariff } }).catch(() => {});
       }
-      return ok({ booking: updated, events: Array.isArray(events) ? events.slice(-6) : [] });
+      if (!events.length) {
+        const current = await prisma.indiaPostBooking.findUnique({ where: { orderId }, include: BOOKING_INCLUDE });
+        return ok({
+          booking: current,
+          events: current?.trackingEvents || [],
+          warning: "India Post se is barcode ka koi tracking event nahi mila (booking shayad abhi system me nahi aayi). Kuch der baad dobara Track Refresh karein.",
+        });
+      }
+      // Store + map exactly like the webhook; timeline gets one entry for
+      // the newest new event (full history on first refresh would flood it).
+      const r = await applyIndiaPostTrackingEvents(events, {
+        source: "api",
+        actorName: "India Post API",
+        timelineMode: "latest",
+      });
+      const updated = r.booking || (await prisma.indiaPostBooking.findUnique({ where: { orderId }, include: BOOKING_INCLUDE }));
+      return ok({
+        booking: updated,
+        events: updated?.trackingEvents || [],
+        newEvents: r.processed,
+        duplicates: r.duplicates,
+        orderStatusChanged: r.orderStatusChanged,
+      });
     } catch (e: any) {
       return bad("Tracking fail: " + String(e.message || e).slice(0, 300), 502);
     }

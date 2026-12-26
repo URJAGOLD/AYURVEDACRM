@@ -119,6 +119,7 @@ model OrderHistory {
   remark       String?
   followUpDate DateTime?
   addedById    Int?
+  addedByName  String?
   addedBy      User?     @relation(fields: [addedById], references: [id], onDelete: SetNull)
   createdAt    DateTime  @default(now())
 
@@ -264,6 +265,7 @@ model OrderStatusActivity {
   newStatus      String
   source         String
   changedById    Int?
+  changedByName  String?
   changedBy      User?    @relation(fields: [changedById], references: [id], onDelete: SetNull)
   leadOwnerId    Int?
   dealerId       Int?
@@ -318,6 +320,9 @@ model IndiaPostBooking {
   tariff         Float?
   labelUrl       String?
   trackingStatus String?
+  currentLocation String?
+  lastTrackingAt DateTime?
+  trackingEvents IndiaPostTrackingEvent[]
   apiReference   String?
   note           String?
   createdById    Int?
@@ -326,4 +331,24 @@ model IndiaPostBooking {
 
   @@index([status])
   @@index([createdAt])
+}
+
+// India Post tracking events (webhook + API track refresh), 26 Dec 2026.
+// dedupeKey unique makes webhook delivery idempotent.
+model IndiaPostTrackingEvent {
+  id          Int      @id @default(autoincrement())
+  bookingId   Int
+  booking     IndiaPostBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  barcode     String
+  status      String
+  location    String?
+  remarks     String?
+  eventAt     DateTime @default(now())
+  source      String   @default("webhook") // webhook | api | manual
+  dedupeKey   String   @unique
+  raw         String?
+  createdAt   DateTime @default(now())
+  @@index([bookingId])
+  @@index([barcode])
+  @@index([eventAt])
 }

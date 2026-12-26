@@ -14,9 +14,12 @@ export async function POST(req: NextRequest) {
   if (!status) return bad("status required");
   const beforeRows = await prisma.order.findMany({ where: { id: { in: ids.map(Number) }, isDeleted: false }, select: { id: true, orderStatus: true, leadOwnerId: true, dealerId: true } });
   const r = await prisma.order.updateMany({ where: { id: { in: ids.map(Number) }, isDeleted: false }, data: { orderStatus: status } });
-  await prisma.orderHistory.createMany({ data: ids.map((id: number) => ({ orderId: Number(id), status, remark: "Bulk status change", addedById: g.user.id })) });
+  const histRows = beforeRows
+    .filter((o) => o.orderStatus !== status)
+    .map((o) => ({ orderId: o.id, status, remark: "Bulk status change: " + o.orderStatus + " \u2192 " + status, addedById: g.user.id, addedByName: g.user.name }));
+  if (histRows.length) await prisma.orderHistory.createMany({ data: histRows });
   // Phase 4-A: clean status-activity log (per-order previous->new; never blocks the update).
-  await logStatusActivityBulk(beforeRows.map((o) => ({ orderId: o.id, previousStatus: o.orderStatus, newStatus: status, source: "bulk", changedById: g.user.id, leadOwnerId: o.leadOwnerId, dealerId: o.dealerId })));
+  await logStatusActivityBulk(beforeRows.map((o) => ({ orderId: o.id, previousStatus: o.orderStatus, newStatus: status, source: "bulk" as const, changedById: g.user.id, changedByName: g.user.name, leadOwnerId: o.leadOwnerId, dealerId: o.dealerId })));
   await audit(g.user.id, "order.bulkStatus", "order", ids.join(","), { status, before: { perOrder: beforeRows.map((o) => ({ id: o.id, orderStatus: o.orderStatus })) } });
   // Meta CAPI: bulk Delivered / GPO Delivered -> Purchase per order (deduped).
   if (META_CAPI_DELIVERED_STATUSES.includes(status)) {

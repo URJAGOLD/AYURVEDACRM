@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
+import { lookupBundledPincode } from "@/lib/pincodeData";
 import { buildOrderCode } from "@/lib/excel";
 import { normalizePhone } from "@/lib/smartImport";
 
@@ -77,7 +78,7 @@ export async function POST(req: NextRequest) {
   }
   let districtId: number | null = null;
   if (pin) {
-    const geo = await prisma.pincode.findUnique({ where: { pincode: pin } }).catch(() => null);
+    const geo = (await prisma.pincode.findUnique({ where: { pincode: pin } }).catch(() => null)) || lookupBundledPincode(pin);
     if (geo) {
       if (!stateId && geo.state) {
         const st = await prisma.state.findFirst({ where: { name: { equals: geo.state, mode: "insensitive" } }, select: { id: true } });

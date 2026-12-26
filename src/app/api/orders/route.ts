@@ -147,7 +147,7 @@ export async function POST(req: NextRequest) {
     onlinePaid: Number(b.onlinePaid) || 0,
     paymentMode: b.paymentMode || null,
   }});
-  await prisma.orderHistory.create({ data: { orderId: order.id, status: order.orderStatus, remark: "Order created", addedById: g.user.id } });
+  await prisma.orderHistory.create({ data: { orderId: order.id, status: order.orderStatus, remark: "Order created", addedById: g.user.id, addedByName: g.user.name } });
   await audit(g.user.id, "order.create", "order", order.id);
   return ok({ order, duplicateWarning: dup ? "Phone already used on " + dup.orderCode : null }, 201);
 }

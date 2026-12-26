@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requirePermission, ok, bad } from "@/lib/apiHelpers";
 import { trackShipment, shiprocketError, mapSrStatus } from "@/lib/shiprocket";
 import { maybeSendMetaPurchase, META_CAPI_DELIVERED_STATUSES } from "@/lib/metaCapi";
+import { logStatusActivity } from "@/lib/statusActivity";
 
 export const runtime = "nodejs";
 
@@ -13,9 +14,10 @@ export async function GET(req: NextRequest) {
   let awb = req.nextUrl.searchParams.get("awb");
   const orderId = req.nextUrl.searchParams.get("orderId");
   let order: any = null;
-  if (orderId) order = await prisma.order.findUnique({ where: { id: Number(orderId) }, select: { id: true, awbCode: true, courierName: true } });
+  const orderSelect = { id: true, awbCode: true, courierName: true, orderStatus: true, trackingStage: true, leadOwnerId: true, dealerId: true } as const;
+  if (orderId) order = await prisma.order.findUnique({ where: { id: Number(orderId) }, select: orderSelect });
   if (!awb && order) awb = order.awbCode;
-  if (awb && !order) order = await prisma.order.findFirst({ where: { awbCode: awb }, select: { id: true, awbCode: true, courierName: true } });
+  if (awb && !order) order = await prisma.order.findFirst({ where: { awbCode: awb }, select: orderSelect });
   if (!awb) return bad("awb or orderId required");
   try {
     const td: any = await trackShipment(awb);
@@ -33,6 +35,13 @@ export async function GET(req: NextRequest) {
       if (stage) { data.trackingStage = mapped.stage || String(stage); data.shippingStatus = mapped.stage || String(stage); if (mapped.crmStatus) data.orderStatus = mapped.crmStatus; }
       if (etdRaw) { const dd = new Date(etdRaw); if (!isNaN(dd.getTime())) data.expectedDelivery = dd; }
       await prisma.order.update({ where: { id: order.id }, data }).catch(() => {});
+      // Timeline: only on a real stage/status change (track views must not spam history).
+      const stageChanged = !!(data.trackingStage && data.trackingStage !== order.trackingStage);
+      const statusChanged = !!(data.orderStatus && data.orderStatus !== order.orderStatus);
+      if (stageChanged || statusChanged) {
+        await prisma.orderHistory.create({ data: { orderId: order.id, status: "Shiprocket track: " + (data.trackingStage || "update") + (statusChanged ? " -> " + data.orderStatus : ""), addedByName: "Shiprocket" } }).catch(() => {});
+        if (statusChanged) await logStatusActivity({ orderId: order.id, previousStatus: order.orderStatus, newStatus: data.orderStatus, source: "webhook", changedById: null, changedByName: "Shiprocket", leadOwnerId: order.leadOwnerId, dealerId: order.dealerId });
+      }
       // Meta CAPI: tracking se Delivered (GPO Delivered) -> Purchase (deduped).
       if (data.orderStatus && META_CAPI_DELIVERED_STATUSES.includes(data.orderStatus)) {
         await maybeSendMetaPurchase(order.id).catch(() => {});

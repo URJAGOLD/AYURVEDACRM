@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/apiClient";
 import { DEFAULT_CRM } from "@/lib/crmDefaults";
@@ -45,7 +45,8 @@ export function OrderForm({ orderId }: { orderId?: string }) {
   const canAssign = can("orders.assignAgent");
   const [custHist, setCustHist] = useState<any>(null);
   const [crm, setCrm] = useState<any>(null);
-  const [pinMsg, setPinMsg] = useState("");
+  const [pinMsg, setPinMsg] = useState<{ text: string; kind: "loading" | "ok" | "warn" | "error" } | null>(null);
+  const pinReqRef = useRef(0);
   const [copied, setCopied] = useState(false);
   const [err, setErr] = useState(""); const [saving, setSaving] = useState(false);
   const [showCourier, setShowCourier] = useState(false);
@@ -76,6 +77,9 @@ export function OrderForm({ orderId }: { orderId?: string }) {
       setTags(parseTags(o.sourceTags).length ? parseTags(o.sourceTags) : (o.source ? [o.source] : []));
       setHist(o.history ?? []);
       setActivity(o.statusActivity ?? []);
+      // Show what the saved pincode resolves to, without overwriting saved city/state/district.
+      const savedPin = String(o.pincode || "").replace(/\D/g, "");
+      if (savedPin.length === 6) lookupPincode(savedPin, false);
     }).catch((e) => setErr(e.message));
   }, [orderId]);
 
@@ -109,16 +113,36 @@ export function OrderForm({ orderId }: { orderId?: string }) {
   const timeline = useMemo(() => {
     if (!isEdit) return [] as any[];
     const ev: any[] = [];
-    if (order?.dateTime) ev.push({ ts: new Date(order.dateTime), icon: "\uD83D\uDD25", title: "Order created", sub: order?.source ? ("Source: " + order.source) : "", tone: "slate" });
+    // Actor name: live user -> snapshot (addedByName/changedByName, survives
+    // user deletion) -> Deleted user (id set, user gone, no snapshot) ->
+    // Shiprocket / India Post Webhook (webhook rows) -> System.
+    const histActor = (h: any) => h.addedBy?.name || h.addedByName
+      || (h.addedById ? "Deleted user"
+        : /india post/i.test(String(h.status || "")) ? "India Post Webhook"
+        : /webhook|auto-track|shiprocket/i.test(String(h.status || "")) ? "Shiprocket"
+        : "System");
+    const actActor = (a: any) => a.changedBy?.name || a.changedByName
+      || (a.changedById ? "Deleted user" : a.source === "webhook" ? "Shiprocket" : "System");
+    const createdRow = (hist || []).find((h: any) => String(h.remark || "").trim() === "Order created");
+    if (order?.dateTime) ev.push({ ts: new Date(order.dateTime), icon: "\uD83D\uDD25", title: "Order created", sub: [order?.source ? ("Source: " + order.source) : "", createdRow ? ("by " + histActor(createdRow)) : ""].filter(Boolean).join(" \u00B7 "), tone: "slate" });
     if (order?.agentAssignDate) ev.push({ ts: new Date(order.agentAssignDate), icon: "\uD83E\uDDD1\u200D\uD83D\uDCBC", title: "Agent assigned", sub: order?.leadOwner?.name || "", tone: "violet" });
     if (order?.dealerAssignDate) ev.push({ ts: new Date(order.dealerAssignDate), icon: "\uD83C\uDFEA", title: "Dealer assigned", sub: order?.dealer?.name || "", tone: "amber" });
     if (order?.bookedAt) ev.push({ ts: new Date(order.bookedAt), icon: "\uD83D\uDCE6", title: "Shipment booked", sub: [order?.courierName, order?.awbCode ? ("AWB " + order.awbCode) : ""].filter(Boolean).join(" \u00B7 "), tone: "red" });
-    if (order?.lastTrackedAt && order?.shippingStatus) ev.push({ ts: new Date(order.lastTrackedAt), icon: "\uD83D\uDE9A", title: "Shipping: " + order.shippingStatus, sub: "", tone: "red" });
-    (activity || []).forEach((a: any) => ev.push({ ts: new Date(a.changedAt), icon: "\uD83D\uDD04", title: (a.previousStatus ? a.previousStatus + " \u2192 " : "") + a.newStatus, sub: "by " + (a.changedBy?.name || (a.source === "webhook" ? "Shiprocket (system)" : "System")), tone: "status", badge: a.source }));
-    (hist || []).forEach((h: any) => { if (h.remark && String(h.remark).trim()) ev.push({ ts: new Date(h.createdAt), icon: "\uD83D\uDCAC", title: String(h.remark), sub: h.addedBy?.name ? ("by " + h.addedBy.name) : "", tone: "slate" }); });
+    if (order?.lastTrackedAt && order?.shippingStatus) ev.push({ ts: new Date(order.lastTrackedAt), icon: "\uD83D\uDE9A", title: "Shipping: " + order.shippingStatus, sub: "by Shiprocket", tone: "red" });
+    (activity || []).forEach((a: any) => ev.push({ ts: new Date(a.changedAt), icon: "\uD83D\uDD04", title: (a.previousStatus ? a.previousStatus + " \u2192 " : "") + a.newStatus, sub: "by " + actActor(a), tone: "status", badge: a.source }));
+    (hist || []).forEach((h: any) => {
+      const remark = String(h.remark || "").trim();
+      if (remark === "Order created") return; // shown on the milestone above, with actor
+      const plainStatus = statuses.includes(h.status); // plain status rows duplicate the activity entry
+      if (!remark && plainStatus) return;
+      const title = !plainStatus && h.status ? String(h.status) : remark;
+      if (!title) return;
+      const detail = remark && remark !== title ? remark : "";
+      ev.push({ ts: new Date(h.createdAt), icon: "\uD83D\uDCAC", title, sub: ["by " + histActor(h), detail].filter(Boolean).join(" \u00B7 "), tone: "slate" });
+    });
     ev.sort((a, b) => b.ts.getTime() - a.ts.getTime());
     return ev;
-  }, [order, activity, hist, isEdit]);
+  }, [order, activity, hist, isEdit, statuses]);
   const districtName = useMemo(() => districts.find((s) => String(s.id) === String(form.districtId))?.name || order?.district?.name || "", [districts, form.districtId, order]);
   const sourceOptions = useMemo(() => {
     const set2 = new Set<string>();
@@ -129,27 +153,62 @@ export function OrderForm({ orderId }: { orderId?: string }) {
     return Array.from(set2);
   }, [form.source, srcDynamic, sources]);
 
-  async function onPincode(v: string) {
-    set("pincode", v); setPinMsg("");
-    const pin = v.replace(/\D/g, "");
-    if (pin.length === 6) {
-      try {
-        const d = await api.get("/api/pincode/" + pin);
-        if (d.found) {
-          setForm((f: any) => ({ ...f, city: d.place || f.city }));
-          const st = states.find((s) => s.name.toLowerCase() === String(d.state || "").toLowerCase());
-          if (st) {
-            set("stateId", String(st.id));
-            if (d.district) {
-              const dr = await api.get("/api/masters/states/" + st.id + "/districts").catch(() => ({ districts: [] }));
-              const dist = (dr.districts || []).find((x: any) => String(x.name).toLowerCase() === String(d.district).toLowerCase());
-              if (dist) set("districtId", String(dist.id));
-            }
-          }
-          setPinMsg("Auto: " + [d.place, d.district, d.state].filter(Boolean).join(", "));
-        } else setPinMsg("Pincode not in directory");
-      } catch { /* ignore */ }
+  // autofill=true (user typed the pin): fill city=district (NOT the post-office
+  // place like "Ajmer Road S.O"), state + district selects. autofill=false
+  // (edit-load): only show the pin info, never overwrite saved values.
+  async function lookupPincode(pin: string, autofill: boolean) {
+    const req = ++pinReqRef.current;
+    setPinMsg({ text: "Pincode check ho raha hai...", kind: "loading" });
+    try {
+      const d = await api.get("/api/pincode/" + pin);
+      if (req !== pinReqRef.current) return; // a newer lookup superseded this one
+      if (!d.found) {
+        setPinMsg({ text: "Pincode " + pin + " directory me nahi mila — city/state manually bharein.", kind: "warn" });
+        return;
+      }
+      const info = [d.place, d.district, d.state].filter(Boolean).join(", ");
+      if (!autofill) {
+        setPinMsg({ text: "Pincode: " + info, kind: "ok" });
+        return;
+      }
+      setForm((f: any) => ({ ...f, city: d.city || d.district || f.city }));
+      // States list may not have loaded yet (fast typing / slow network): fetch it.
+      let stateList = states;
+      if (!stateList.length) {
+        const r = await api.get("/api/masters/states").catch(() => ({ states: [] }));
+        if (req !== pinReqRef.current) return;
+        stateList = r.states || [];
+        if (stateList.length) setStates(stateList);
+      }
+      const st = stateList.find((s) => s.name.toLowerCase() === String(d.state || "").toLowerCase());
+      if (st) {
+        set("stateId", String(st.id));
+        if (d.district) {
+          const dr = await api.get("/api/masters/states/" + st.id + "/districts").catch(() => ({ districts: [] }));
+          if (req !== pinReqRef.current) return;
+          const list = dr.districts || [];
+          setDistricts(list);
+          const dist = list.find((x: any) => String(x.name).toLowerCase() === String(d.district).toLowerCase());
+          // districtText drives save() district resolution — keep it in sync.
+          setDistrictText(dist ? dist.name : d.district);
+          set("districtId", dist ? String(dist.id) : "");
+        }
+        setPinMsg({ text: "Auto-fill: " + info, kind: "ok" });
+      } else {
+        setPinMsg({ text: "Pincode: " + info + " — state list me match nahi hua, state manually select karein.", kind: "warn" });
+      }
+    } catch (e: any) {
+      if (req !== pinReqRef.current) return;
+      setPinMsg({ text: "Pincode check fail ho gaya" + (e?.message ? " (" + e.message + ")" : "") + " — city/state manually bharein.", kind: "error" });
     }
+  }
+
+  function onPincode(v: string) {
+    set("pincode", v);
+    const pin = v.replace(/\D/g, "");
+    if (pin.length === 6) lookupPincode(pin, true);
+    else if (pin.length > 6) setPinMsg({ text: "Pincode 6 digit ka hona chahiye.", kind: "warn" });
+    else { pinReqRef.current++; setPinMsg(null); }
   }
 
   function copyDetails() {
@@ -300,7 +359,7 @@ export function OrderForm({ orderId }: { orderId?: string }) {
             <div>
               <label className="label" style={{color:"#6366f1"}}>Pincode</label>
               <input className="input" value={form.pincode} onChange={(e) => onPincode(e.target.value)} placeholder="6 digits" />
-              {pinMsg && <p className="text-[10px] text-emerald-600 mt-0.5">{pinMsg}</p>}
+              {pinMsg && <p className={"text-[11px] mt-0.5 " + (pinMsg.kind === "ok" ? "text-emerald-600" : pinMsg.kind === "loading" ? "text-gray-500" : pinMsg.kind === "warn" ? "text-amber-600" : "text-red-600")}>{pinMsg.text}</p>}
             </div>
             <F label="City"><input className="input" value={form.city} onChange={(e) => set("city", e.target.value)} /></F>
             <F label="State"><select className="input" value={form.stateId} onChange={(e) => { set("stateId", e.target.value); set("districtId", ""); setDistrictText(""); }}><option value="">-</option>{states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></F>

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { ok, bad } from "@/lib/apiHelpers";
 import { trackShipment, mapSrStatus, shiprocketError } from "@/lib/shiprocket";
 import { maybeSendMetaPurchase, META_CAPI_DELIVERED_STATUSES } from "@/lib/metaCapi";
+import { logStatusActivity } from "@/lib/statusActivity";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,7 +32,7 @@ export async function POST(req: NextRequest) {
     },
     orderBy: { lastTrackedAt: { sort: "asc", nulls: "first" } },
     take: limit,
-    select: { id: true, awbCode: true, orderStatus: true, trackingStage: true },
+    select: { id: true, awbCode: true, orderStatus: true, trackingStage: true, leadOwnerId: true, dealerId: true },
   });
 
   let updated = 0, changed = 0, errors = 0;
@@ -60,7 +61,8 @@ export async function POST(req: NextRequest) {
       }
       if (stageChanged || statusChanged) {
         changed++;
-        await prisma.orderHistory.create({ data: { orderId: o.id, status: "Auto-track: " + (newStage || "update") + (statusChanged ? " -> " + mapped.crmStatus : "") } });
+        await prisma.orderHistory.create({ data: { orderId: o.id, status: "Auto-track: " + (newStage || "update") + (statusChanged ? " -> " + mapped.crmStatus : ""), addedByName: "Shiprocket" } });
+        if (statusChanged && mapped.crmStatus) await logStatusActivity({ orderId: o.id, previousStatus: o.orderStatus, newStatus: mapped.crmStatus, source: "webhook", changedById: null, changedByName: "Shiprocket", leadOwnerId: o.leadOwnerId, dealerId: o.dealerId });
       }
       updated++;
       results.push({ id: o.id, awb: o.awbCode, stage: newStage, crm: mapped.crmStatus || null, changed: stageChanged || statusChanged });

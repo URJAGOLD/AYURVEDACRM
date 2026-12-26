@@ -62,6 +62,9 @@ export async function PUT(req: NextRequest) {
   await audit(g.user.id, "indiapost.settings.update", "setting", "indiaPost.config", {
     barcodeStart: cfg.barcodeStart, barcodeEnd: cfg.barcodeEnd, nextBarcode: cfg.nextBarcode, usedOffset: cfg.usedOffset,
   });
-  const stats = await barcodeStats(cfg);
-  return ok({ config: cfg, stats, api: indiaPostApiStatus(cfg) });
+  // Return the merged config so empty Customer/Contract IDs show their
+  // prefilled defaults immediately, not only after a reload.
+  const merged = await getIndiaPostConfig();
+  const stats = await barcodeStats(merged);
+  return ok({ config: merged, stats, api: indiaPostApiStatus(merged) });
 }

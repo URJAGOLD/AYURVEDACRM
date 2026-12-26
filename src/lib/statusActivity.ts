@@ -9,8 +9,9 @@ export type StatusActivityInput = {
   orderId: number;
   previousStatus?: string | null;
   newStatus: string;
-  source: "manual" | "bulk" | "webhook";
+  source: "manual" | "bulk" | "webhook" | "api";
   changedById?: number | null; // null = system/webhook
+  changedByName?: string | null; // actor name snapshot (user name / "Shiprocket" / "India Post Webhook"); survives user deletion
   leadOwnerId?: number | null;
   dealerId?: number | null;
 };
@@ -22,6 +23,7 @@ function norm(a: StatusActivityInput) {
     newStatus: a.newStatus,
     source: a.source,
     changedById: a.changedById ?? null,
+    changedByName: a.changedByName ?? null,
     leadOwnerId: a.leadOwnerId ?? null,
     dealerId: a.dealerId ?? null,
   };

@@ -63,16 +63,30 @@ export function OrderDrawer({ order, statuses, sources, onClose, onSaved }: Prop
   async function onPincode(v: string) {
     set("pincode", v); setPinMsg("");
     const pin = v.replace(/\D/g, "");
-    if (pin.length === 6) {
-      try {
-        const d = await api.get("/api/pincode/" + pin);
-        if (d.found) {
-          setForm((f: any) => ({ ...f, city: f.city || d.place || f.city }));
-          const st = states.find((s) => s.name.toLowerCase() === String(d.state || "").toLowerCase());
-          if (st) set("stateId", String(st.id));
-          setPinMsg("Auto: " + [d.place, d.district, d.state].filter(Boolean).join(", "));
-        } else setPinMsg("Pincode not in directory");
-      } catch { /* ignore */ }
+    if (pin.length !== 6) return;
+    setPinMsg("Pincode check ho raha hai...");
+    try {
+      const d = await api.get("/api/pincode/" + pin);
+      if (d.found) {
+        // City = district (same as OrderForm), place is only a fallback.
+        const city = d.district || d.place || "";
+        if (city) set("city", city);
+        if (d.district) setDistrictText(d.district);
+        const st = states.find((s) => s.name.toLowerCase() === String(d.state || "").toLowerCase());
+        if (st) {
+          set("stateId", String(st.id));
+          if (d.district) {
+            const dr = await api.get("/api/masters/states/" + st.id + "/districts").catch(() => ({ districts: [] }));
+            const dist = (dr.districts || []).find((x: any) => String(x.name).toLowerCase() === String(d.district).toLowerCase());
+            if (dist) set("districtId", String(dist.id));
+          }
+        }
+        setPinMsg("Pincode mil gaya: " + [city, d.district, d.state].filter(Boolean).join(", "));
+      } else {
+        setPinMsg("Pincode directory me nahi mila — city/state manually bharein");
+      }
+    } catch {
+      setPinMsg("Pincode check nahi ho paya — city/state manually bharein");
     }
   }
 
@@ -128,7 +142,7 @@ export function OrderDrawer({ order, statuses, sources, onClose, onSaved }: Prop
             <div>
               <label className="label">Pincode</label>
               <input className="input" value={form.pincode} onChange={(e) => onPincode(e.target.value)} placeholder="6 digits" />
-              {pinMsg && <p className="text-[10px] text-emerald-600 mt-0.5">{pinMsg}</p>}
+              {pinMsg && <p className={"text-[10px] mt-0.5 " + (pinMsg.includes("nahi") ? "text-red-600" : pinMsg.includes("check ho raha") ? "text-gray-400" : "text-emerald-600")}>{pinMsg}</p>}
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -146,7 +160,20 @@ export function OrderDrawer({ order, statuses, sources, onClose, onSaved }: Prop
             <button className="btn btn-primary flex-1" disabled={saving} onClick={save}>{saving ? "Saving..." : "Save"}</button>
           </div>
 
-          {isEdit && <IndiaPostPanel orderId={order!.id} suggestedCod={Math.max(0, (Number(order!.totalAmount ?? order!.price) || 0) - (Number(order!.onlinePaid) || 0))} />}
+          {isEdit && (
+            <IndiaPostPanel
+              orderId={order!.id}
+              orderCode={order!.orderCode}
+              receiver={{
+                name: form.customerName || order!.customerName,
+                address: form.address || order!.address,
+                city: form.city || order!.city,
+                pincode: form.pincode || order!.pincode,
+                mobile: form.contactNumber || order!.contactNumber,
+              }}
+              suggestedCod={Math.max(0, (Number(order!.totalAmount ?? order!.price) || 0) - (Number(order!.onlinePaid) || 0))}
+            />
+          )}
 
           {isEdit && (
             <div className="pt-3 border-t">
@@ -160,7 +187,7 @@ export function OrderDrawer({ order, statuses, sources, onClose, onSaved }: Prop
                       <span className="text-gray-400 shrink-0">{new Date(h.createdAt).toLocaleString("en-IN")}</span>
                     </div>
                     {h.remark && <p className="text-gray-600 mt-0.5 break-words">{h.remark}</p>}
-                    {h.addedBy?.name && <p className="text-[10px] text-gray-400 mt-0.5">by {h.addedBy.name}</p>}
+                    {(h.addedBy?.name || h.addedByName) && <p className="text-[10px] text-gray-400 mt-0.5">by {h.addedBy?.name || h.addedByName}</p>}
                   </div>
                 ))}
               </div>
@@ -174,8 +201,14 @@ export function OrderDrawer({ order, statuses, sources, onClose, onSaved }: Prop
 function F({ label, children }: { label: string; children: React.ReactNode }) {
   return <div><label className="label">{label}</label>{children}</div>;
 }
-function IndiaPostPanel({ orderId, suggestedCod }: { orderId: number; suggestedCod: number }) {
+function IndiaPostPanel({ orderId, orderCode, receiver, suggestedCod }: {
+  orderId: number;
+  orderCode: string;
+  receiver: { name: string; address: string; city: string; pincode: string; mobile: string };
+  suggestedCod: number;
+}) {
   const [booking, setBooking] = useState<any>(null);
+  const [sender, setSender] = useState<any>(null);
   const [loaded, setLoaded] = useState(false);
   const [form, setForm] = useState({ service: "Speed Post", weightGrams: 500, lengthCm: 20, breadthCm: 15, heightCm: 10, codAmount: suggestedCod });
   const [busy, setBusy] = useState("");
@@ -186,7 +219,10 @@ function IndiaPostPanel({ orderId, suggestedCod }: { orderId: number; suggestedC
       .catch(() => {})
       .finally(() => setLoaded(true));
     api.get("/api/india-post/settings").then((d) => {
-      if (d.config) setForm((f) => ({ ...f, service: d.config.defaultService, weightGrams: d.config.defaultWeightGrams, lengthCm: d.config.defaultLengthCm, breadthCm: d.config.defaultBreadthCm, heightCm: d.config.defaultHeightCm }));
+      if (d.config) {
+        setSender(d.config);
+        setForm((f) => ({ ...f, service: d.config.defaultService, weightGrams: d.config.defaultWeightGrams, lengthCm: d.config.defaultLengthCm, breadthCm: d.config.defaultBreadthCm, heightCm: d.config.defaultHeightCm }));
+      }
     }).catch(() => {});
   }, [orderId]);
   async function book(mode: string) {
@@ -206,8 +242,26 @@ function IndiaPostPanel({ orderId, suggestedCod }: { orderId: number; suggestedC
           <div className="font-mono font-bold">{booking.barcode}</div>
           <div className="text-xs text-gray-600">{booking.service} · {booking.mode} · {booking.status} · {booking.weightGrams}g · {booking.lengthCm}x{booking.breadthCm}x{booking.heightCm}cm{booking.codAmount ? " · COD Rs " + booking.codAmount : ""}</div>
           {booking.note && <p className="text-xs text-gray-500 mt-1">{booking.note}</p>}
-          {booking.trackingStatus && <p className="text-xs mt-1">Tracking: {booking.trackingStatus}</p>}
-          <div className="flex gap-2 mt-2">
+          <div className="text-xs mt-2 space-y-0.5">
+            <div>Current status: <b>{booking.trackingStatus || booking.status}</b></div>
+            {booking.currentLocation && <div>Current location: {booking.currentLocation}</div>}
+            {booking.lastTrackingAt && <div className="text-gray-500">Last update: {new Date(booking.lastTrackingAt).toLocaleString("en-IN")}</div>}
+          </div>
+          {Array.isArray(booking.trackingEvents) && booking.trackingEvents.length > 0 && (
+            <div className="mt-2 border border-amber-200 rounded-lg bg-white/70 divide-y max-h-48 overflow-auto">
+              {booking.trackingEvents.map((ev: any) => (
+                <div key={ev.id} className="px-2 py-1.5 text-xs">
+                  <div className="flex justify-between gap-2">
+                    <span className="font-medium text-gray-800">{ev.status}</span>
+                    <span className="text-gray-400 shrink-0">{new Date(ev.eventAt).toLocaleString("en-IN")}</span>
+                  </div>
+                  {ev.location && <div className="text-gray-500">{ev.location}</div>}
+                  {ev.remarks && <div className="text-gray-400">{ev.remarks}</div>}
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2 mt-2">
             {booking.status === "MANUAL_ALLOCATED" && (
               <button className="btn btn-primary px-2 py-1 text-xs" disabled={!!busy} onClick={async () => {
                 setBusy("manual-booked"); setMsg("");
@@ -217,9 +271,17 @@ function IndiaPostPanel({ orderId, suggestedCod }: { orderId: number; suggestedC
             )}
             <button className="btn btn-ghost px-2 py-1 text-xs" disabled={!!busy} onClick={async () => {
               setBusy("track"); setMsg("");
-              try { const r = await api.patch("/api/india-post/bookings", { orderId, action: "track" }); setBooking(r.booking); setMsg("Tracking refresh ho gaya"); }
+              try {
+                const r = await api.patch("/api/india-post/bookings", { orderId, action: "track" });
+                if (r.booking) setBooking(r.booking);
+                setMsg(r.warning || ("Tracking refresh ho gaya" + (r.newEvents ? " (" + r.newEvents + " new event" + (r.newEvents === 1 ? "" : "s") + ")" : " (koi naya event nahi)")));
+              }
               catch (e: any) { setMsg(e.message); } finally { setBusy(""); }
             }}>{busy === "track" ? "..." : "Track Refresh"}</button>
+            <button className="btn btn-ghost px-2 py-1 text-xs" disabled={!!busy} onClick={() => {
+              const okPrint = openIndiaPostLabel(booking, sender, receiver, orderCode);
+              if (!okPrint) setMsg("Label window open nahi hua — browser popup allow karein");
+            }}>Label Print</button>
           </div>
         </div>
       ) : (
@@ -246,4 +308,106 @@ function IndiaPostPanel({ orderId, suggestedCod }: { orderId: number; suggestedC
       {msg && <p className="text-xs mt-2 text-brand-dark">{msg}</p>}
     </div>
   );
+}
+
+// ---- Printable India Post label (Code39 SVG barcode, no dependency) ----
+// Code39: each character is 9 elements (5 bars, 4 spaces), 3 of them wide.
+// Pattern string below: 1 = wide element, 0 = narrow, starting with a bar.
+const CODE39: Record<string, string> = {
+  "0": "000110100", "1": "100100001", "2": "001100001", "3": "101100000", "4": "000110001",
+  "5": "100110000", "6": "001110000", "7": "000100101", "8": "100100100", "9": "001100100",
+  A: "100001001", B: "001001001", C: "101001000", D: "000011001", E: "100011000",
+  F: "001011000", G: "000001101", H: "100001100", I: "001001100", J: "000011100",
+  K: "100000011", L: "001000011", M: "101000010", N: "000010011", O: "100010010",
+  P: "001010010", Q: "000000111", R: "100000110", S: "001000110", T: "000010110",
+  U: "110000001", V: "011000001", W: "111000000", X: "010010001", Y: "110010000",
+  Z: "011010000", "-": "010000101", ".": "110000100", " ": "011000100", "*": "010010100",
+  $: "010101000", "/": "010100010", "+": "010001010", "%": "000101010",
+};
+
+function code39Svg(value: string): string {
+  const text = "*" + value.toUpperCase().split("").filter((c) => CODE39[c]).join("") + "*";
+  const narrow = 2, wide = 5, height = 64;
+  let x = 0;
+  const rects: string[] = [];
+  for (const ch of text) {
+    const pattern = CODE39[ch];
+    for (let i = 0; i < pattern.length; i++) {
+      const w = pattern[i] === "1" ? wide : narrow;
+      if (i % 2 === 0) rects.push(`<rect x="${x}" y="0" width="${w}" height="${height}" fill="#000"/>`);
+      x += w;
+    }
+    x += narrow; // inter-character gap
+  }
+  const width = Math.max(0, x - narrow);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Barcode ${escHtml(value)}">${rects.join("")}</svg>`;
+}
+
+function escHtml(v: any): string {
+  return String(v ?? "")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+function openIndiaPostLabel(
+  booking: any,
+  sender: any,
+  receiver: { name: string; address: string; city: string; pincode: string; mobile: string },
+  orderCode: string
+): boolean {
+  const w = window.open("", "_blank", "width=520,height=720");
+  if (!w) return false;
+  const cod = Number(booking.codAmount) || 0;
+  const senderLines = [
+    sender?.senderCompany || sender?.senderName || "Amrit Ayurveda",
+    sender?.senderName && sender?.senderCompany && sender.senderName !== sender.senderCompany ? sender.senderName : "",
+    sender?.senderAddress, sender?.senderAddress2,
+    [sender?.senderCity, sender?.senderState, sender?.senderPincode].filter(Boolean).join(", "),
+    sender?.senderPhone ? "Phone: " + sender.senderPhone : "",
+  ].filter(Boolean);
+  const html = `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>India Post Label ${escHtml(booking.barcode)}</title>
+<style>
+  body{font-family:Arial,Helvetica,sans-serif;margin:16px;color:#000}
+  .label{border:2px solid #000;padding:16px;max-width:460px;margin:0 auto}
+  .head{display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid #000;padding-bottom:8px}
+  .head b{font-size:22px}.head span{font-size:15px;font-weight:bold}
+  .barcode{text-align:center;padding:12px 0 4px}
+  .barcode svg{max-width:100%;height:auto}
+  .bcnum{font-family:"Courier New",monospace;font-size:20px;font-weight:bold;letter-spacing:2px;text-align:center}
+  .grid{display:flex;gap:16px;margin-top:12px}
+  .box{flex:1;border:1px solid #000;padding:10px;font-size:14px;line-height:1.45}
+  .box h3{margin:0 0 6px;font-size:12px;letter-spacing:1px}
+  .meta{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:12px;font-size:15px}
+  .cod{font-size:20px;font-weight:bold;border:2px solid #000;padding:6px 12px;margin-top:12px;text-align:center}
+  .printbtn{display:block;margin:16px auto;padding:10px 28px;font-size:16px;cursor:pointer}
+  @media print{.printbtn{display:none}body{margin:0}}
+</style></head><body>
+<div class="label">
+  <div class="head"><b>INDIA POST</b><span>${escHtml(booking.service || "Speed Post")}</span></div>
+  <div class="barcode">${code39Svg(String(booking.barcode || ""))}</div>
+  <div class="bcnum">${escHtml(booking.barcode)}</div>
+  <div class="grid">
+    <div class="box"><h3>FROM (SENDER)</h3>${senderLines.map(escHtml).join("<br>")}</div>
+    <div class="box"><h3>TO (RECEIVER)</h3>
+      <b>${escHtml(receiver.name)}</b><br>${escHtml(receiver.address)}<br>
+      ${escHtml(receiver.city)}${receiver.pincode ? " - " + escHtml(receiver.pincode) : ""}<br>
+      Mobile: ${escHtml(receiver.mobile)}
+    </div>
+  </div>
+  <div class="meta">
+    <span>Order: <b>${escHtml(orderCode)}</b></span>
+    <span>Weight: <b>${escHtml(booking.weightGrams)} g</b></span>
+    <span>Size: ${escHtml(booking.lengthCm)}x${escHtml(booking.breadthCm)}x${escHtml(booking.heightCm)} cm</span>
+    <span>Service: <b>${escHtml(booking.service || "Speed Post")}</b></span>
+  </div>
+  <div class="cod">${cod > 0 ? "COD: Rs " + escHtml(cod) : "PREPAID / NO COD"}</div>
+</div>
+<button class="printbtn" onclick="window.print()">Print Label</button>
+</body></html>`;
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+  w.focus();
+  return true;
 }
