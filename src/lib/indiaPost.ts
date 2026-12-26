@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { ORDER_STATUSES } from "@/lib/statuses";
 import { logStatusActivity } from "@/lib/statusActivity";
 import { maybeSendMetaPurchase } from "@/lib/metaCapi";
+import { syncStockForOrder } from "@/lib/inventory";
 
 /**
  * India Post — ported from the original crm.amritayurveda.shop CRM (26 Dec 2026),
@@ -732,6 +733,7 @@ export async function applyIndiaPostTrackingEvents(
       if (sawDelivered || currentOrderStatus === "Delivered" || currentOrderStatus === "GPO Delivered") {
         await maybeSendMetaPurchase(order.id).catch(() => {});
       }
+      await syncStockForOrder(order.id, { name: opts.actorName });
     }
 
     const fresh = await prisma.indiaPostBooking.findUnique({

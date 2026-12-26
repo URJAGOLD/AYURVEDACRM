@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requirePermission, ok, bad, audit } from "@/lib/apiHelpers";
 import { generateAWB, shiprocketError } from "@/lib/shiprocket";
+import { syncStockForOrder } from "@/lib/inventory";
 
 export const runtime = "nodejs";
 
@@ -26,6 +27,7 @@ export async function POST(req: NextRequest) {
     }});
     await prisma.orderHistory.create({ data: { orderId: order.id, status: "Shiprocket Booked", remark: "AWB: " + awb.awbCode, addedById: g.user.id } });
     await audit(g.user.id, "shiprocket.book", "order", order.id, { ok: true, awb: awb.awbCode, courier: awb.courierName, shipmentId: order.shipmentId, action: "awb_retry", courierId: courierId ?? null });
+    await syncStockForOrder(order.id, { id: g.user.id, name: g.user.name });
     return ok({ success: true, awb: awb.awbCode, courier: awb.courierName });
   } catch (e) { return bad("AWB assignment failed: " + shiprocketError(e), 502); }
 }

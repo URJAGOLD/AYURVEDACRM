@@ -4,6 +4,7 @@ import { requirePermission, ok, bad, audit } from "@/lib/apiHelpers";
 import { can, canAssign, DEALER_ALLOWED_STATUSES } from "@/lib/permissions";
 import { logStatusActivity } from "@/lib/statusActivity";
 import { maybeSendMetaPurchase, META_CAPI_DELIVERED_STATUSES } from "@/lib/metaCapi";
+import { normalizeItems, itemsSummary, replaceOrderItems, syncStockForOrder } from "@/lib/inventory";
 
 export const runtime = "nodejs";
 
@@ -15,6 +16,7 @@ async function loadScoped(id: number, user: any) {
       dealer: { select: { id:true, name:true } }, leadOwner: { select: { id:true, name:true } },
       zoneManager: { select: { id:true, name:true } },
       indiaPostBooking: { include: { trackingEvents: { orderBy: { eventAt: "desc" }, take: 30 } } },
+      items: { orderBy: { id: "asc" } },
       // addedBy {name} + addedByName snapshot scalar (survives user deletion) for the timeline.
       history: { orderBy: { createdAt: "desc" }, include: { addedBy: { select: { name:true } } } },
     },
@@ -61,6 +63,9 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     for (const k of Object.keys(b)) if (!["orderStatus","remark","followUpDate"].includes(k)) delete (b as any)[k];
     if (b.orderStatus && !DEALER_ALLOWED_STATUSES.includes(b.orderStatus)) return bad("Dealer login sirf ye status set kar sakta hai: " + DEALER_ALLOWED_STATUSES.join(", "), 403);
   }
+  // Packet items: summary fields derived server-side from catalogue snapshots.
+  const items = "items" in b ? await normalizeItems(b.items) : null;
+  if (items) { const s = itemsSummary(items); b.productName = s.productName; b.quantity = s.quantity; if (s.packageWeight) b.packageWeight = s.packageWeight; }
   const data: any = {};
   for (const f of ["customerName","email","productName","productSku","address","city","source","reason","remark","paymentStatus","paymentMode"]) if (f in b) data[f] = b[f];
   if ("contactNumber" in b) data.contactNumber = String(b.contactNumber).replace(/\D/g, "");
@@ -172,6 +177,16 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   diffNum("Weight (g)", "packageWeight");
   diffText("Mobile", "contactNumber");
   const updated = await prisma.order.update({ where: { id }, data });
+  if (items) {
+    const sig = (arr: any[]) => arr.map((i) => (i.productId || i.name) + "x" + i.qty).sort().join("|");
+    const oldItems: any[] = (current as any).items || [];
+    if (sig(oldItems) !== sig(items)) {
+      await replaceOrderItems(id, items, { id: g.user.id, name: g.user.name });
+      changes.push("📦 Packet badla: " + itemsSummary(items).productName);
+    } else if (!oldItems.length) {
+      await replaceOrderItems(id, items, { id: g.user.id, name: g.user.name });
+    }
+  }
   // Sub Post Office has no column (only packageWeight was added to schema):
   // persist selection as a history note, derived back in GET above.
   if (typeof b.subPostOffice === "string" && b.subPostOffice.trim()) {
@@ -197,6 +212,8 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   if (data.orderStatus && META_CAPI_DELIVERED_STATUSES.includes(data.orderStatus)) {
     await maybeSendMetaPurchase(id).catch(() => {});
   }
+  // Inventory: deduct on booked/dispatched, restore on Cancelled/RTO (idempotent).
+  if (data.orderStatus) await syncStockForOrder(id, { id: g.user.id, name: g.user.name });
   return ok({ order: updated });
 }
 

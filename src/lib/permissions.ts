@@ -47,6 +47,10 @@ export const PERMISSION_CATALOG: PermissionModule[] = [
   { module: "metacapi", label: "Meta Conversions API", permissions: [
     { key: "metaCapi.settings", label: "Manage Meta Conversions API settings & test Purchase" },
   ]},
+  { module: "inventory", label: "Product Inventory", permissions: [
+    { key: "inventory.view", label: "View Product Inventory & stock" },
+    { key: "inventory.manage", label: "Add / edit products & adjust stock" },
+  ]},
   { module: "masters", label: "Masters (Sources, Dealers, States)", permissions: [
     { key: "masters.view", label: "View masters" },
     { key: "masters.manage", label: "Add / edit masters" },

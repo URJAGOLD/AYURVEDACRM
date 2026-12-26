@@ -220,7 +220,7 @@ export function buildOrdersWhere(sp: ParamBag, opts: OrderFilterOpts): Record<st
   // Status multi.
   { const arr = csv(sp.get("statusIn")); if (arr.length) where.orderStatus = { in: arr }; }
   // Product multi (exact names from data).
-  { const arr = csv(sp.get("productIn")); if (arr.length) and.push({ productName: { in: arr } }); }
+  { const arr = csv(sp.get("productIn")); if (arr.length) and.push({ OR: [{ productName: { in: arr } }, { items: { some: { name: { in: arr } } } }] }); }
   // Courier multi; "India Post" is a pseudo-value = has an India Post booking.
   { const arr = csv(sp.get("courier"));
     if (arr.length) {

@@ -56,6 +56,12 @@ export function OrderForm({ orderId }: { orderId?: string }) {
   const [bookResult, setBookResult] = useState<any>(null);
   const [offices, setOffices] = useState<{ place: string; district: string; state: string }[]>([]);
   const [newRemark, setNewRemark] = useState(""); const [remarkBusy, setRemarkBusy] = useState(false); const [remarkMsg, setRemarkMsg] = useState("");
+  // Product Inventory packet picker ("Packet mein kya-kya gaya?")
+  const [products, setProducts] = useState<any[]>([]);
+  const [items, setItems] = useState<any[]>([{ productId: null, name: "Max X7", qty: 1, weightGrams: 500, price: 999 }]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerSearch, setPickerSearch] = useState("");
+  const [otherText, setOtherText] = useState("");
   const [tlTab, setTlTab] = useState("sab"); const [ipBusy, setIpBusy] = useState(""); const [ipMsg, setIpMsg] = useState("");
   // GPO Done lock: only SUPER_ADMIN / MANAGER / ZM (role or this order's zmId) can edit/unlock.
   const canUnlock = !!user && (["SUPER_ADMIN", "MANAGER", "ZM", "ZONE_MANAGER"].includes((user as any).role) || (!!order && order.zmId != null && order.zmId === (user as any).id));
@@ -69,6 +75,7 @@ export function OrderForm({ orderId }: { orderId?: string }) {
     api.get("/api/orders/sources").then((r) => setSrcDynamic(r.sources || [])).catch(() => {});
     api.get("/api/masters/states").then((r) => setStates(r.states)).catch(() => {});
     api.get("/api/masters/dealers?all=1").then((r) => setDealers(r.dealers || [])).catch(() => {});
+    api.get("/api/products").then((r) => setProducts(r.products || [])).catch(() => {});
     if (can("orders.assignAgent")) api.get("/api/users/assignable").then((r) => setAssignable(r.users || [])).catch(() => {});
     if (orderId) api.get("/api/orders/" + orderId).then((d) => {
       const o = d.order; setOrder(o);
@@ -80,6 +87,9 @@ export function OrderForm({ orderId }: { orderId?: string }) {
         pincode: o.pincode, source: o.source, paymentStatus: o.paymentStatus, orderStatus: o.orderStatus, remark: o.remark ?? "",
         leadOwnerId: o.leadOwnerId ?? "", followUpDate: o.followUpDate ? new Date(o.followUpDate).toISOString().slice(0,10) : "", dealerId: o.dealerId ?? "", packageWeight: o.packageWeight ?? 500, subPostOffice: o.subPostOffice ?? "",
       });
+      setItems((o.items && o.items.length)
+        ? o.items.map((i: any) => ({ productId: i.productId ?? null, name: i.name, qty: i.qty, weightGrams: i.weightGrams || 0, price: Number(i.price) || 0 }))
+        : [{ productId: null, name: o.productName, qty: o.quantity || 1, weightGrams: o.packageWeight ? Math.round(Number(o.packageWeight) / (o.quantity || 1)) : 0, price: Number(o.price) || 0 }]);
       setTags(parseTags(o.sourceTags).length ? parseTags(o.sourceTags) : (o.source ? [o.source] : []));
       setHist(o.history ?? []);
       setActivity(o.statusActivity ?? []);
@@ -100,6 +110,55 @@ export function OrderForm({ orderId }: { orderId?: string }) {
     return () => clearTimeout(t);
   }, [form.contactNumber, orderId]);
   const set = (k: string, v: any) => setForm((f: any) => ({ ...f, [k]: v }));
+  // Packet picker helpers: items drive productName summary, Quantity, Weight.
+  const itemsQty = items.reduce((s, i) => s + (Number(i.qty) || 0), 0);
+  const itemsWeight = items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.weightGrams) || 0), 0);
+  const itemsSummaryText = items.map((i) => (i.qty > 1 ? i.qty + " " + i.name : i.name)).join(", ");
+  function syncItems(next: any[]) {
+    setItems(next);
+    const q = next.reduce((s, i) => s + (Number(i.qty) || 0), 0);
+    const w = next.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.weightGrams) || 0), 0);
+    setForm((f: any) => ({ ...f, productName: next.map((i) => (i.qty > 1 ? i.qty + " " + i.name : i.name)).join(", "), quantity: q || 1, packageWeight: w }));
+  }
+  function stepProduct(p: any, delta: number) {
+    const idx = items.findIndex((i) => i.productId === p.id);
+    if (idx === -1) {
+      if (delta > 0) syncItems([...items, { productId: p.id, name: p.name, qty: 1, weightGrams: p.weightGrams || 0, price: Number(p.price) || 0 }]);
+      return;
+    }
+    const next = items.map((i, j) => (j === idx ? { ...i, qty: i.qty + delta } : i)).filter((i) => i.qty > 0);
+    syncItems(next);
+  }
+  function stepItem(idx: number, delta: number) {
+    syncItems(items.map((i, j) => (j === idx ? { ...i, qty: i.qty + delta } : i)).filter((i) => i.qty > 0));
+  }
+  function addOther() {
+    const name = otherText.trim();
+    if (!name) return;
+    const idx = items.findIndex((i) => !i.productId && i.name.toLowerCase() === name.toLowerCase());
+    if (idx >= 0) stepItem(idx, 1);
+    else syncItems([...items, { productId: null, name, qty: 1, weightGrams: 0, price: 0 }]);
+    setOtherText("");
+  }
+  // Once catalogue loads, link default/legacy custom items to matching products.
+  useEffect(() => {
+    if (!products.length) return;
+    setItems((prev) => {
+      let changed = false;
+      const next = prev.map((i) => {
+        if (i.productId) return i;
+        const p = products.find((x) => x.name.toLowerCase() === String(i.name).toLowerCase());
+        if (!p) return i;
+        changed = true;
+        return { ...i, productId: p.id, name: p.name, weightGrams: p.weightGrams || i.weightGrams, price: Number(p.price) || i.price };
+      });
+      if (changed) {
+        const w = next.reduce((s, i) => s + i.qty * (i.weightGrams || 0), 0);
+        if (w > 0) setForm((f: any) => ({ ...f, packageWeight: w }));
+      }
+      return changed ? next : prev;
+    });
+  }, [products]);
   const prefs = crm?.preferences || DEFAULT_CRM.preferences;
   const fu = crm?.followup || DEFAULT_CRM.followup;
 
@@ -322,7 +381,7 @@ export function OrderForm({ orderId }: { orderId?: string }) {
     } else if (!districtText.trim()) {
       resolvedDistrictId = "";
     }
-    const payload: any = { ...form, packageWeight: form.packageWeight === "" ? null : Number(form.packageWeight), districtId: resolvedDistrictId, totalAmount: form.totalAmount === "" ? null : Number(form.totalAmount), onlinePaid: Number(form.onlinePaid) || 0, followUpDate: form.followUpDate || null };
+    const payload: any = { ...form, items, packageWeight: itemsWeight, quantity: itemsQty || 1, productName: itemsSummaryText || form.productName, districtId: resolvedDistrictId, totalAmount: form.totalAmount === "" ? null : Number(form.totalAmount), onlinePaid: Number(form.onlinePaid) || 0, followUpDate: form.followUpDate || null };
     if (!canAssign) delete payload.leadOwnerId;
     else payload.leadOwnerId = (form.leadOwnerId === "" || form.leadOwnerId == null) ? null : Number(form.leadOwnerId);
     payload.dealerId = (form.dealerId === "" || form.dealerId == null) ? null : Number(form.dealerId);
@@ -428,9 +487,17 @@ export function OrderForm({ orderId }: { orderId?: string }) {
             <div className="border-l-[3px] pl-2" style={{borderColor:"#3b82f6"}}><label className="label !text-sm !font-semibold !mb-1.5" style={{color:"#3b82f6"}}>Contact Number</label><input className="input !px-4 !py-3 !text-base" value={form.contactNumber} onChange={(e) => set("contactNumber", e.target.value)} placeholder="10 digits" />{String(form.contactNumber || "").replace(/\D/g, "").length >= 10 && <a className="mt-1.5 inline-block rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700" href={"tel:+91" + String(form.contactNumber).replace(/\D/g, "").slice(-10)}>📞 Call Now</a>}</div>
             <F label="Alternate Mobile (optional)"><input className="input !px-4 !py-3 !text-base" value={form.altMobile} onChange={(e) => set("altMobile", e.target.value)} placeholder="10 digits" /></F>
             <F label="Email (optional)"><input className="input !px-4 !py-3 !text-base" value={form.email} onChange={(e) => set("email", e.target.value)} /></F>
-            <F label="Product"><input className="input !px-4 !py-3 !text-base" value={form.productName} onChange={(e) => set("productName", e.target.value)} /></F>
-            <F label="Quantity"><input className="input !px-4 !py-3 !text-base" type="number" value={form.quantity} onChange={(e) => set("quantity", e.target.value)} /></F>
-            <F label="Weight (gram)"><input className="input !px-4 !py-3 !text-base" type="number" value={form.packageWeight} onChange={(e) => set("packageWeight", e.target.value)} placeholder="500" /></F>
+            <div className="border-l-[3px] pl-2" style={{ borderColor: "#f97316" }}>
+              <label className="label !text-sm !font-semibold !mb-1.5" style={{ color: "#f97316" }}>Product</label>
+              <button type="button" disabled={locked} onClick={() => setPickerOpen(true)} className="input !px-4 !py-3 !text-base w-full text-left bg-white hover:border-orange-400 transition disabled:opacity-60" title="Packet mein kya-kya gaya, select karein">
+                {itemsSummaryText || "Product select karein…"}
+              </button>
+              <button type="button" disabled={locked} onClick={() => setPickerOpen(true)} className="mt-1.5 inline-block rounded-full bg-orange-100 text-orange-800 px-2.5 py-1 text-xs font-bold hover:bg-orange-200 disabled:opacity-60">
+                ⚖ {itemsWeight} g · QTY {itemsQty} · ✎ badlein
+              </button>
+            </div>
+            <F label="Quantity"><input className="input !px-4 !py-3 !text-base bg-gray-50" type="number" value={itemsQty || form.quantity} readOnly title="Packet picker se auto" /></F>
+            <F label="Weight (gram)"><input className="input !px-4 !py-3 !text-base bg-gray-50" type="number" value={itemsWeight} readOnly title="Packet picker se auto (qty × product weight)" /></F>
             <div className="md:col-span-2 lg:col-span-3"><F label="Address"><textarea className="input !px-4 !py-2.5 !text-base" rows={2} value={form.address} onChange={(e) => set("address", e.target.value)} /></F></div>
             <div>
               <label className="label !text-sm !font-semibold !mb-1.5" style={{color:"#6366f1"}}>Pincode</label>
@@ -638,6 +705,67 @@ export function OrderForm({ orderId }: { orderId?: string }) {
           {/* Lead Timeline merged into the unified Order Timeline card (left column). */}
         </div>
       </div>
+      {pickerOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setPickerOpen(false)}>
+          <div className="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[92vh]" onClick={(e) => e.stopPropagation()}>
+            <div className="px-4 py-3 rounded-t-2xl text-white text-lg font-bold flex items-center justify-between" style={{ background: "linear-gradient(135deg,#f97316,#ea580c)" }}>
+              <span>📦 Packet mein kya-kya gaya?</span>
+              <button type="button" onClick={() => setPickerOpen(false)} className="rounded-lg bg-white/20 px-2.5 py-1 text-sm font-bold hover:bg-white/30">✕</button>
+            </div>
+            <div className="p-3 border-b border-gray-100">
+              <input className="input !px-4 !py-3 !text-base w-full" placeholder="🔍 Item khojein…" value={pickerSearch} onChange={(e) => setPickerSearch(e.target.value)} />
+            </div>
+            <div className="overflow-y-auto flex-1 divide-y divide-gray-50">
+              {products.filter((p) => !pickerSearch.trim() || p.name.toLowerCase().includes(pickerSearch.trim().toLowerCase())).map((p) => {
+                const count = items.find((i) => i.productId === p.id)?.qty || 0;
+                return (
+                  <div key={p.id} className={"flex items-center gap-3 px-4 py-2.5 " + (count > 0 ? "bg-emerald-50" : "")}>
+                    <span className="text-xl">{p.icon || "📦"}</span>
+                    <div className="flex-1 min-w-0">
+                      <div className="font-semibold text-gray-900 truncate">{p.name}</div>
+                      <div className="text-xs text-gray-500">{p.weightGrams ? p.weightGrams + " g" : "weight set nahi"}</div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button type="button" disabled={!count} onClick={() => stepProduct(p, -1)} className="h-9 w-9 rounded-lg bg-gray-100 text-lg font-extrabold text-gray-700 hover:bg-gray-200 disabled:opacity-40">−</button>
+                      <span className={"w-8 text-center font-extrabold text-base " + (count ? "text-emerald-700" : "text-gray-400")}>{count}</span>
+                      <button type="button" onClick={() => stepProduct(p, 1)} className="h-9 w-9 rounded-lg bg-emerald-600 text-lg font-extrabold text-white hover:bg-emerald-700">+</button>
+                    </div>
+                  </div>
+                );
+              })}
+              {products.length === 0 && <p className="px-4 py-6 text-center text-sm text-gray-400">Inventory me abhi koi product nahi hai — Super Admin pehle Inventory page me product add karo, ya neeche Other me naam likh kar jodein.</p>}
+              {items.filter((i) => !i.productId).map((i) => {
+                const idx = items.indexOf(i);
+                return (
+                  <div key={"custom-" + idx} className="flex items-center gap-3 px-4 py-2.5 bg-emerald-50">
+                    <span className="text-xl">🧺</span>
+                    <div className="flex-1 min-w-0">
+                      <div className="font-semibold text-gray-900 truncate">{i.name}</div>
+                      <div className="text-xs text-gray-500">Other item{i.weightGrams ? " · " + i.weightGrams + " g" : ""}</div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button type="button" onClick={() => stepItem(idx, -1)} className="h-9 w-9 rounded-lg bg-gray-100 text-lg font-extrabold text-gray-700 hover:bg-gray-200">−</button>
+                      <span className="w-8 text-center font-extrabold text-base text-emerald-700">{i.qty}</span>
+                      <button type="button" onClick={() => stepItem(idx, 1)} className="h-9 w-9 rounded-lg bg-emerald-600 text-lg font-extrabold text-white hover:bg-emerald-700">+</button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="p-3 border-t border-gray-100 space-y-2.5">
+              <div className="flex gap-2">
+                <span className="self-center text-sm font-semibold text-gray-600">Other:</span>
+                <input className="input !px-3 !py-2.5 !text-base flex-1" placeholder="Catalogue me nahi hai to naam likhein" value={otherText} onChange={(e) => setOtherText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addOther(); } }} />
+                <button type="button" disabled={!otherText.trim()} onClick={addOther} className="rounded-lg px-4 py-2.5 text-sm font-bold bg-orange-100 text-orange-800 hover:bg-orange-200 disabled:opacity-50">+ jodein</button>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-bold text-gray-800">Kul: {itemsQty} cheez · {itemsWeight} g</span>
+                <button type="button" onClick={() => setPickerOpen(false)} className="rounded-lg px-6 py-2.5 text-base font-bold text-white shadow-sm hover:brightness-110" style={{ background: "linear-gradient(135deg,#22c55e,#16a34a)" }}>Theek hai ✓</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
       {showCourier && order && <CourierSelectModal order={order} onClose={() => setShowCourier(false)} onConfirm={(courierId) => bookShiprocket(courierId)} />}
       {showShip && order && <ShipmentModal order={order} onClose={() => setShowShip(false)} onRebook={() => { setShowShip(false); setShowCourier(true); }} onAfter={() => reloadOrder()} />}
       {bookResult && <BookingResultModal result={bookResult} onClose={() => setBookResult(null)} onRetry={() => { setBookResult(null); setShowCourier(true); }} onOpenOrder={() => setBookResult(null)} />}

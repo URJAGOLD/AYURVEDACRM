@@ -17,6 +17,7 @@ const NAV: NavItem[] = [
   { href: "/system", label: "System Health", icon: "\uD83E\uDE7A", perm: "users.manage" },
   { href: "/audit", label: "Audit Logs", icon: "\uD83D\uDCDC", perm: "users.manage" },
   { href: "/shiprocket", label: "Shiprocket", icon: "\uD83D\uDE9A", perm: "users.manage" },
+  { href: "/inventory", label: "Inventory", icon: "\uD83C\uDFED", perm: "inventory.view" },
   { href: "/india-post", label: "India Post", icon: "\uD83D\uDCEE", perm: "indiapost.view" },
   { href: "/meta-capi", label: "Meta Conversions API", icon: "\uD83C\uDFAF", perm: "metaCapi.settings" },
   { href: "/whatsapp", label: "WhatsApp", icon: "\uD83D\uDCAC", perm: "whatsapp.view" },

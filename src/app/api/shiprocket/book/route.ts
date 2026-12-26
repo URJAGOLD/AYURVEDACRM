@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requirePermission, ok, bad, audit } from "@/lib/apiHelpers";
 import { bookOrderOnShiprocket, generateAWB, shiprocketError } from "@/lib/shiprocket";
+import { syncStockForOrder } from "@/lib/inventory";
 
 export const runtime = "nodejs";
 
@@ -70,6 +71,7 @@ export async function POST(req: NextRequest) {
     }});
     await prisma.orderHistory.create({ data: { orderId: order.id, status: awb.awbCode ? "Shiprocket Booked" : "Shiprocket Order Created (AWB pending)", remark: awb.awbCode ? "AWB: " + awb.awbCode : awbWarning, addedById: g.user.id } });
     await audit(g.user.id, "shiprocket.book", "order", order.id, { ok: true, http: 200, awb: awb.awbCode, courier: awb.courierName, shipmentId: sr.shipmentId, shiprocketOrderId: sr.shiprocketOrderId, courierId: courierId ?? null, warning: awbWarning || undefined, request: sr.payload, response: sr.raw, awbResponse: awb.raw });
+    await syncStockForOrder(order.id, { id: g.user.id, name: g.user.name });
     return ok({ success: true, awb: awb.awbCode, courier: awb.courierName, shipmentId: sr.shipmentId, warning: awbWarning || undefined });
   } catch (err) {
     const msg = shiprocketError(err);

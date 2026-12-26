@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { ok, bad } from "@/lib/apiHelpers";
 import { trackShipment, mapSrStatus, shiprocketError } from "@/lib/shiprocket";
 import { maybeSendMetaPurchase, META_CAPI_DELIVERED_STATUSES } from "@/lib/metaCapi";
+import { syncStockForOrder } from "@/lib/inventory";
 import { logStatusActivity } from "@/lib/statusActivity";
 
 export const runtime = "nodejs";
@@ -59,6 +60,7 @@ export async function POST(req: NextRequest) {
       if (mapped.crmStatus && META_CAPI_DELIVERED_STATUSES.includes(mapped.crmStatus)) {
         await maybeSendMetaPurchase(o.id).catch(() => {});
       }
+      await syncStockForOrder(o.id, { name: "Shiprocket" });
       if (stageChanged || statusChanged) {
         changed++;
         await prisma.orderHistory.create({ data: { orderId: o.id, status: "Auto-track: " + (newStage || "update") + (statusChanged ? " -> " + mapped.crmStatus : ""), addedByName: "Shiprocket" } });

@@ -89,6 +89,8 @@ model Order {
   district          District? @relation(fields: [districtId], references: [id])
   history           OrderHistory[]
   statusActivity    OrderStatusActivity[]
+  items             OrderItem[]
+  stockDeductedAt   DateTime?
   indiaPostBooking  IndiaPostBooking?
   // Meta Conversions API Purchase-on-Delivered (ported 26 Dec 2026).
   // status: SENT | SENDING | FAILED | NOT_CONFIGURED | DISABLED
@@ -352,4 +354,58 @@ model IndiaPostTrackingEvent {
   @@index([bookingId])
   @@index([barcode])
   @@index([eventAt])
+}
+
+// Product Inventory (Super Admin, 26 Dec 2026). Catalogue for the order-form
+// packet picker ("Packet mein kya-kya gaya?"); stock auto-deducts once when an
+// order first reaches booked/dispatched, restores on Cancelled/RTO.
+model Product {
+  id                Int      @id @default(autoincrement())
+  name              String
+  sku               String?  @unique
+  icon              String?
+  price             Float    @default(0)
+  weightGrams       Int      @default(0)
+  stock             Int      @default(0)
+  lowStockThreshold Int      @default(10)
+  active            Boolean  @default(true)
+  orderItems        OrderItem[]
+  movements         StockMovement[]
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  @@index([active])
+  @@index([name])
+}
+
+model StockMovement {
+  id         Int      @id @default(autoincrement())
+  productId  Int
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  change     Int
+  reason     String
+  orderId    Int?
+  actorId    Int?
+  actorName  String?
+  createdAt  DateTime @default(now())
+  @@index([productId])
+  @@index([orderId])
+  @@index([createdAt])
+}
+
+// Packet contents per order. Name/weight/price are snapshots so later
+// catalogue edits never rewrite old orders. productId null = "Other" item.
+// Order.productName/quantity/packageWeight stay updated from these rows.
+model OrderItem {
+  id          Int      @id @default(autoincrement())
+  orderId     Int
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId   Int?
+  product     Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  name        String
+  qty         Int      @default(1)
+  weightGrams Int      @default(0)
+  price       Float    @default(0)
+  createdAt   DateTime @default(now())
+  @@index([orderId])
+  @@index([productId])
 }

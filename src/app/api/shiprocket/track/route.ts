@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requirePermission, ok, bad } from "@/lib/apiHelpers";
 import { trackShipment, shiprocketError, mapSrStatus } from "@/lib/shiprocket";
 import { maybeSendMetaPurchase, META_CAPI_DELIVERED_STATUSES } from "@/lib/metaCapi";
+import { syncStockForOrder } from "@/lib/inventory";
 import { logStatusActivity } from "@/lib/statusActivity";
 
 export const runtime = "nodejs";
@@ -46,6 +47,7 @@ export async function GET(req: NextRequest) {
       if (data.orderStatus && META_CAPI_DELIVERED_STATUSES.includes(data.orderStatus)) {
         await maybeSendMetaPurchase(order.id).catch(() => {});
       }
+      await syncStockForOrder(order.id, { name: "Shiprocket" });
     }
     return ok({ awb, courier: order?.courierName ?? null, current: stage, etd: etdRaw, rto, ndr, timeline, tracking: td });
   } catch (e) { return bad("Track failed: " + shiprocketError(e), 502); }

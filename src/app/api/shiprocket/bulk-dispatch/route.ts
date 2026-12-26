@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requirePermission, ok, bad, audit } from "@/lib/apiHelpers";
 import { bookOrderOnShiprocket, generateAWB, generateLabel, requestPickup, shiprocketError } from "@/lib/shiprocket";
+import { syncStockForOrders } from "@/lib/inventory";
 
 export const runtime = "nodejs";
 
@@ -74,6 +75,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  await syncStockForOrders(results.filter((r) => r.ok).map((r) => r.orderId), { id: g.user.id, name: g.user.name });
   const success = results.filter((r) => r.ok).length;
   const failed = results.filter((r) => !r.ok).length;
   return ok({ action, total: results.length, success, failed, results });

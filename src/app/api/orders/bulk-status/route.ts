@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requirePermission, ok, bad, audit } from "@/lib/apiHelpers";
 import { logStatusActivityBulk } from "@/lib/statusActivity";
 import { maybeSendMetaPurchaseBulk, META_CAPI_DELIVERED_STATUSES } from "@/lib/metaCapi";
+import { syncStockForOrders } from "@/lib/inventory";
 
 export const runtime = "nodejs";
 
@@ -25,5 +26,6 @@ export async function POST(req: NextRequest) {
   if (META_CAPI_DELIVERED_STATUSES.includes(status)) {
     await maybeSendMetaPurchaseBulk(beforeRows.map((o) => o.id)).catch(() => {});
   }
+  await syncStockForOrders(beforeRows.map((o) => o.id), { id: g.user.id, name: g.user.name });
   return ok({ updated: r.count });
 }

@@ -8,6 +8,7 @@ import {
   buildOrdersWhere, needsRepeatPhones, resolveRepeatPhones,
 } from "@/lib/statuses";
 import { getCrmSettings } from "@/lib/settings";
+import { normalizeItems, itemsSummary, replaceOrderItems, syncStockForOrder } from "@/lib/inventory";
 
 export const runtime = "nodejs";
 
@@ -100,6 +101,9 @@ export async function POST(req: NextRequest) {
   const g = requirePermission(req, "orders.create");
   if (g instanceof Response) return g;
   const b = await req.json().catch(() => ({}));
+  // Packet items from inventory picker: summary fields derived server-side.
+  const items = await normalizeItems(b.items);
+  if (items) { const s = itemsSummary(items); b.productName = s.productName; b.quantity = s.quantity; if (s.packageWeight) b.packageWeight = s.packageWeight; }
   if (!b.customerName || !b.contactNumber || !b.productName) return bad("customerName, contactNumber, productName required");
   const phone = String(b.contactNumber).replace(/\D/g, "");
   if (!/^\d{10}$/.test(phone)) return bad("contactNumber must be 10 digits");
@@ -126,8 +130,10 @@ export async function POST(req: NextRequest) {
     paymentMode: b.paymentMode || null,
     packageWeight: (b.packageWeight === undefined || b.packageWeight === null || b.packageWeight === "") ? null : Number(b.packageWeight),
   }});
+  if (items) await replaceOrderItems(order.id, items, { id: g.user.id, name: g.user.name });
   if (b.subPostOffice) await prisma.orderHistory.create({ data: { orderId: order.id, status: order.orderStatus, remark: "Sub Post Office: " + String(b.subPostOffice), addedById: g.user.id, addedByName: g.user.name } });
   await prisma.orderHistory.create({ data: { orderId: order.id, status: order.orderStatus, remark: "Order created", addedById: g.user.id, addedByName: g.user.name } });
   await audit(g.user.id, "order.create", "order", order.id);
+  await syncStockForOrder(order.id, { id: g.user.id, name: g.user.name });
   return ok({ order, duplicateWarning: dup ? "Phone already used on " + dup.orderCode : null }, 201);
 }

@@ -6,6 +6,7 @@ import {
   getIndiaPostConfig, barcodeStats, allocateBarcode, indiaPostApiStatus, indiaPostApiBook, indiaPostTrack,
   indiaPostNotReadyMessage, extractIndiaPostEvents, applyIndiaPostTrackingEvents,
 } from "@/lib/indiaPost";
+import { syncStockForOrder } from "@/lib/inventory";
 
 export const runtime = "nodejs";
 
@@ -181,6 +182,7 @@ export async function POST(req: NextRequest) {
     },
   }).catch(() => {});
   await audit(g.user.id, "indiapost.book", "order", orderId, { barcode, mode, status, service });
+  await syncStockForOrder(orderId, { id: g.user.id, name: g.user.name });
   const stats = await barcodeStats(await getIndiaPostConfig());
   return ok({ booking, stats }, status === "API_FAILED" ? 502 : 201);
 }
@@ -213,6 +215,7 @@ export async function PATCH(req: NextRequest) {
       },
     }).catch(() => {});
     await audit(g.user.id, "indiapost.manual-booked", "order", orderId, { barcode: booking.barcode, tariff });
+    await syncStockForOrder(orderId, { id: g.user.id, name: g.user.name });
     const updated = await prisma.indiaPostBooking.findUnique({ where: { orderId }, include: BOOKING_INCLUDE });
     return ok({ booking: updated });
   }

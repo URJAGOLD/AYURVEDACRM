@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { mapSrStatus } from "@/lib/shiprocket";
 import { logStatusActivity } from "@/lib/statusActivity";
 import { maybeSendMetaPurchase, META_CAPI_DELIVERED_STATUSES } from "@/lib/metaCapi";
+import { syncStockForOrder } from "@/lib/inventory";
 
 export const runtime = "nodejs";
 
@@ -87,6 +88,7 @@ export async function POST(req: NextRequest) {
     if (mapped.crmStatus && META_CAPI_DELIVERED_STATUSES.includes(mapped.crmStatus)) {
       await maybeSendMetaPurchase(order.id).catch(() => {});
     }
+    await syncStockForOrder(order.id, { name: "Shiprocket" });
     return NextResponse.json({ received: true, action: "status_updated", orderId: order.id });
   }
 

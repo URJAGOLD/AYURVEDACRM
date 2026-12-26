@@ -78,8 +78,9 @@ export async function GET(req: NextRequest) {
       }).then((r) => r.map((x) => x.status).filter(Boolean)),
       distinct("source"),
     ]);
+  const inventoryNames = await prisma.product.findMany({ where: { active: true }, select: { name: true }, orderBy: { name: "asc" } }).then((r) => r.map((x) => x.name)).catch(() => [] as string[]);
   const options = {
-    products,
+    products: Array.from(new Set([...inventoryNames, ...products])).sort(),
     // "India Post" pseudo-courier first when bookings exist (builder understands it).
     couriers: [...(ipBookingStatus.length ? ["India Post"] : []), ...couriers.filter((c) => c !== "India Post")],
     shipment: Array.from(new Set([...shipmentStages, ...shippingStatuses])).sort(),
