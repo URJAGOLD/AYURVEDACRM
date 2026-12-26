@@ -11,6 +11,7 @@ const NAV: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: "\uD83D\uDCCA", perm: "orders.view" },
   { href: "/orders", label: "Manage Orders", icon: "\uD83D\uDCE6", perm: "orders.view" },
   { href: "/reports", label: "Reports", icon: "\uD83D\uDCC8", perm: "reports.view" },
+  { href: "/ranking", label: "Ranking", icon: "\uD83C\uDFC6", perm: "orders.view" },
   { href: "/reports/sales", label: "Sales Report", icon: "\uD83D\uDCB0", perm: "reports.view" },
   { href: "/users", label: "Users & Access", icon: "\uD83D\uDC64", perm: "users.manage" },
   { href: "/settings", label: "Settings", icon: "\u2699\uFE0F", superOnly: true },
