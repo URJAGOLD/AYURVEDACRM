@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { mapSrStatus } from "@/lib/shiprocket";
 import { logStatusActivity } from "@/lib/statusActivity";
+import { maybeSendMetaPurchase, META_CAPI_DELIVERED_STATUSES } from "@/lib/metaCapi";
 
 export const runtime = "nodejs";
 
@@ -82,6 +83,10 @@ export async function POST(req: NextRequest) {
     await prisma.orderHistory.create({ data: { orderId: order.id, status: "Webhook: " + (mapped.stage || currentStatus) + (mapped.crmStatus ? " -> " + mapped.crmStatus : "") } });
     if (mapped.crmStatus) await logStatusActivity({ orderId: order.id, previousStatus: order.orderStatus, newStatus: mapped.crmStatus, source: "webhook", changedById: null, leadOwnerId: order.leadOwnerId, dealerId: order.dealerId });
     await logWebhook(event, body, awb, order.id, srOrderId, "updated", "status -> " + (mapped.crmStatus || currentStatus));
+    // Meta CAPI: courier Delivered (GPO Delivered) -> Purchase (deduped).
+    if (mapped.crmStatus && META_CAPI_DELIVERED_STATUSES.includes(mapped.crmStatus)) {
+      await maybeSendMetaPurchase(order.id).catch(() => {});
+    }
     return NextResponse.json({ received: true, action: "status_updated", orderId: order.id });
   }
 

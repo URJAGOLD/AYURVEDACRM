@@ -44,6 +44,9 @@ export const PERMISSION_CATALOG: PermissionModule[] = [
     { key: "indiapost.book", label: "Book order on India Post (manual barcode / API)" },
     { key: "indiapost.settings", label: "Manage India Post barcode series & defaults" },
   ]},
+  { module: "metacapi", label: "Meta Conversions API", permissions: [
+    { key: "metaCapi.settings", label: "Manage Meta Conversions API settings & test Purchase" },
+  ]},
   { module: "masters", label: "Masters (Sources, Dealers, States)", permissions: [
     { key: "masters.view", label: "View masters" },
     { key: "masters.manage", label: "Add / edit masters" },

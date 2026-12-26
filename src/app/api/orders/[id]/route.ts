@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requirePermission, ok, bad, audit } from "@/lib/apiHelpers";
 import { can, canAssign, DEALER_ALLOWED_STATUSES } from "@/lib/permissions";
 import { logStatusActivity } from "@/lib/statusActivity";
+import { maybeSendMetaPurchase, META_CAPI_DELIVERED_STATUSES } from "@/lib/metaCapi";
 
 export const runtime = "nodejs";
 
@@ -110,6 +111,10 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     await prisma.orderHistory.create({ data: { orderId: id, status: (data.orderStatus || (current as any).orderStatus), remark: aremark, addedById: g.user.id } });
   }
   await audit(g.user.id, "order.update", "order", id, { changed: Object.keys(data), before, after });
+  // Meta CAPI: Delivered / GPO Delivered -> Purchase (never blocks the update).
+  if (data.orderStatus && META_CAPI_DELIVERED_STATUSES.includes(data.orderStatus)) {
+    await maybeSendMetaPurchase(id).catch(() => {});
+  }
   return ok({ order: updated });
 }
 

@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ok, bad } from "@/lib/apiHelpers";
 import { trackShipment, mapSrStatus, shiprocketError } from "@/lib/shiprocket";
+import { maybeSendMetaPurchase, META_CAPI_DELIVERED_STATUSES } from "@/lib/metaCapi";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -53,6 +54,10 @@ export async function POST(req: NextRequest) {
       const stageChanged = !!(newStage && newStage !== o.trackingStage);
       const statusChanged = !!(mapped.crmStatus && mapped.crmStatus !== o.orderStatus);
       await prisma.order.update({ where: { id: o.id }, data });
+      // Meta CAPI: auto-track se Delivered (GPO Delivered) -> Purchase (deduped).
+      if (mapped.crmStatus && META_CAPI_DELIVERED_STATUSES.includes(mapped.crmStatus)) {
+        await maybeSendMetaPurchase(o.id).catch(() => {});
+      }
       if (stageChanged || statusChanged) {
         changed++;
         await prisma.orderHistory.create({ data: { orderId: o.id, status: "Auto-track: " + (newStage || "update") + (statusChanged ? " -> " + mapped.crmStatus : "") } });

@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requirePermission, ok, bad, audit } from "@/lib/apiHelpers";
 import { logStatusActivityBulk } from "@/lib/statusActivity";
+import { maybeSendMetaPurchaseBulk, META_CAPI_DELIVERED_STATUSES } from "@/lib/metaCapi";
 
 export const runtime = "nodejs";
 
@@ -17,5 +18,9 @@ export async function POST(req: NextRequest) {
   // Phase 4-A: clean status-activity log (per-order previous->new; never blocks the update).
   await logStatusActivityBulk(beforeRows.map((o) => ({ orderId: o.id, previousStatus: o.orderStatus, newStatus: status, source: "bulk", changedById: g.user.id, leadOwnerId: o.leadOwnerId, dealerId: o.dealerId })));
   await audit(g.user.id, "order.bulkStatus", "order", ids.join(","), { status, before: { perOrder: beforeRows.map((o) => ({ id: o.id, orderStatus: o.orderStatus })) } });
+  // Meta CAPI: bulk Delivered / GPO Delivered -> Purchase per order (deduped).
+  if (META_CAPI_DELIVERED_STATUSES.includes(status)) {
+    await maybeSendMetaPurchaseBulk(beforeRows.map((o) => o.id)).catch(() => {});
+  }
   return ok({ updated: r.count });
 }
