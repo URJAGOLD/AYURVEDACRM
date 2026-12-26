@@ -291,18 +291,18 @@ export function OrderForm({ orderId }: { orderId?: string }) {
   }
 
   return (
-    <div className="w-full p-3 sm:p-4 xl:p-6">
-      <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
+    <div className="w-full p-3 sm:p-4 xl:p-5">
+      <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
         <div className="flex items-center gap-3">
-          <button className="rounded-lg px-3 py-2 text-sm font-semibold text-white shadow-sm hover:shadow-md hover:brightness-110 transition" style={{background:"linear-gradient(135deg,#94a3b8,#64748b)"}} onClick={() => router.push("/orders")}>Back</button>
-          <h1 className="text-xl font-bold text-gray-900">{isEdit ? ("Order " + (order?.orderCode || "")) : "New Order"}</h1>
+          <button className="rounded-lg px-4 py-2.5 text-base font-semibold text-white shadow-sm hover:shadow-md hover:brightness-110 transition" style={{background:"linear-gradient(135deg,#94a3b8,#64748b)"}} onClick={() => router.push("/orders")}>Back</button>
+          <h1 className="text-2xl font-bold text-gray-900">{isEdit ? ("Order " + (order?.orderCode || "")) : "New Order"}</h1>
         </div>
         <div className="flex gap-2 flex-wrap">
-          <button className="rounded-lg px-3 py-2 text-sm font-semibold text-white shadow-sm hover:shadow-md hover:brightness-110 transition" style={{background:"linear-gradient(135deg,#2563EB,#1d4ed8)"}} onClick={copyDetails}>{copied ? "Copied!" : "Copy Details"}</button>
-          <button className="rounded-lg px-3 py-2 text-sm font-semibold text-white shadow-sm hover:shadow-md hover:brightness-110 transition" style={{background:"linear-gradient(135deg,#14b8a6,#0d9488)"}} onClick={locateMap}>Locate on Map</button>
-          {isEdit && <a className="rounded-lg px-3 py-2 text-sm font-semibold text-white shadow-sm hover:shadow-md hover:brightness-110 transition" style={{background:"linear-gradient(135deg,#8b5cf6,#7c3aed)"}} href={"/crm/invoice/" + orderId} target="_blank" rel="noreferrer">Invoice</a>}
-          {isEdit && can("orders.delete") && <button className="rounded-lg px-3 py-2 text-sm font-semibold text-white shadow-sm hover:shadow-md hover:brightness-110 transition" style={{background:"linear-gradient(135deg,#ef4444,#dc2626)"}} onClick={del}>Delete</button>}
-          <button className="rounded-lg px-4 py-2 text-sm font-semibold text-white shadow-sm hover:shadow-md hover:brightness-110 transition disabled:opacity-60" style={{background:"linear-gradient(135deg,#22c55e,#16a34a)"}} disabled={saving} onClick={save}>{saving ? "Saving..." : "Save"}</button>
+          <button className="rounded-lg px-4 py-2.5 text-base font-semibold text-white shadow-sm hover:shadow-md hover:brightness-110 transition" style={{background:"linear-gradient(135deg,#2563EB,#1d4ed8)"}} onClick={copyDetails}>{copied ? "Copied!" : "Copy Details"}</button>
+          <button className="rounded-lg px-4 py-2.5 text-base font-semibold text-white shadow-sm hover:shadow-md hover:brightness-110 transition" style={{background:"linear-gradient(135deg,#14b8a6,#0d9488)"}} onClick={locateMap}>Locate on Map</button>
+          {isEdit && <a className="rounded-lg px-4 py-2.5 text-base font-semibold text-white shadow-sm hover:shadow-md hover:brightness-110 transition" style={{background:"linear-gradient(135deg,#8b5cf6,#7c3aed)"}} href={"/crm/invoice/" + orderId} target="_blank" rel="noreferrer">Invoice</a>}
+          {isEdit && can("orders.delete") && <button className="rounded-lg px-4 py-2.5 text-base font-semibold text-white shadow-sm hover:shadow-md hover:brightness-110 transition" style={{background:"linear-gradient(135deg,#ef4444,#dc2626)"}} onClick={del}>Delete</button>}
+          <button className="rounded-lg px-5 py-2.5 text-base font-semibold text-white shadow-sm hover:shadow-md hover:brightness-110 transition disabled:opacity-60" style={{background:"linear-gradient(135deg,#22c55e,#16a34a)"}} disabled={saving} onClick={save}>{saving ? "Saving..." : "Save"}</button>
         </div>
       </div>
 
@@ -344,35 +344,35 @@ export function OrderForm({ orderId }: { orderId?: string }) {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 2xl:grid-cols-4 gap-4 items-start">
-        <div className="lg:col-span-2 2xl:col-span-3 space-y-4 min-w-0">
+      <div className="grid grid-cols-1 lg:grid-cols-3 2xl:grid-cols-4 gap-3 items-start">
+        <div className="lg:col-span-2 2xl:col-span-3 space-y-3 min-w-0">
         <div className="card p-4">
-          <div className="-mx-4 -mt-4 mb-4 px-4 py-3 rounded-t-xl text-white font-bold flex items-center gap-2 shadow-sm" style={{background:"linear-gradient(135deg,#2563EB,#06B6D4)"}}><span>{"\uD83D\uDC64"}</span>Customer & Order</div>
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-            <F label="Customer Name"><input className="input" value={form.customerName} onChange={(e) => set("customerName", e.target.value)} /></F>
-            <div className="border-l-[3px] pl-2" style={{borderColor:"#3b82f6"}}><label className="label" style={{color:"#3b82f6"}}>Contact Number</label><input className="input" value={form.contactNumber} onChange={(e) => set("contactNumber", e.target.value)} placeholder="10 digits" />{String(form.contactNumber || "").replace(/\D/g, "").length >= 10 && <a className="text-[11px] text-brand-dark hover:underline" href={"tel:+91" + String(form.contactNumber).replace(/\D/g, "").slice(-10)}>Call this number</a>}</div>
-            <F label="Alternate Mobile (optional)"><input className="input" value={form.altMobile} onChange={(e) => set("altMobile", e.target.value)} placeholder="10 digits" /></F>
-            <F label="Email (optional)"><input className="input" value={form.email} onChange={(e) => set("email", e.target.value)} /></F>
-            <F label="Product"><input className="input" value={form.productName} onChange={(e) => set("productName", e.target.value)} /></F>
-            <F label="Quantity"><input className="input" type="number" value={form.quantity} onChange={(e) => set("quantity", e.target.value)} /></F>
-            <div className="md:col-span-2 xl:col-span-3"><F label="Address"><textarea className="input" rows={2} value={form.address} onChange={(e) => set("address", e.target.value)} /></F></div>
+          <div className="-mx-4 -mt-4 mb-3 px-4 py-3 rounded-t-xl text-white text-lg font-bold flex items-center gap-2 shadow-sm" style={{background:"linear-gradient(135deg,#2563EB,#06B6D4)"}}><span>{"\uD83D\uDC64"}</span>Customer & Order</div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-2.5">
+            <F label="Customer Name"><input className="input !px-4 !py-3 !text-base" value={form.customerName} onChange={(e) => set("customerName", e.target.value)} /></F>
+            <div className="border-l-[3px] pl-2" style={{borderColor:"#3b82f6"}}><label className="label !text-sm !font-semibold !mb-1.5" style={{color:"#3b82f6"}}>Contact Number</label><input className="input !px-4 !py-3 !text-base" value={form.contactNumber} onChange={(e) => set("contactNumber", e.target.value)} placeholder="10 digits" />{String(form.contactNumber || "").replace(/\D/g, "").length >= 10 && <a className="text-[11px] text-brand-dark hover:underline" href={"tel:+91" + String(form.contactNumber).replace(/\D/g, "").slice(-10)}>Call this number</a>}</div>
+            <F label="Alternate Mobile (optional)"><input className="input !px-4 !py-3 !text-base" value={form.altMobile} onChange={(e) => set("altMobile", e.target.value)} placeholder="10 digits" /></F>
+            <F label="Email (optional)"><input className="input !px-4 !py-3 !text-base" value={form.email} onChange={(e) => set("email", e.target.value)} /></F>
+            <F label="Product"><input className="input !px-4 !py-3 !text-base" value={form.productName} onChange={(e) => set("productName", e.target.value)} /></F>
+            <F label="Quantity"><input className="input !px-4 !py-3 !text-base" type="number" value={form.quantity} onChange={(e) => set("quantity", e.target.value)} /></F>
+            <div className="md:col-span-2 lg:col-span-3"><F label="Address"><textarea className="input !px-4 !py-2.5 !text-base" rows={2} value={form.address} onChange={(e) => set("address", e.target.value)} /></F></div>
             <div>
-              <label className="label" style={{color:"#6366f1"}}>Pincode</label>
-              <input className="input" value={form.pincode} onChange={(e) => onPincode(e.target.value)} placeholder="6 digits" />
-              {pinMsg && <p className={"text-[11px] mt-0.5 " + (pinMsg.kind === "ok" ? "text-emerald-600" : pinMsg.kind === "loading" ? "text-gray-500" : pinMsg.kind === "warn" ? "text-amber-600" : "text-red-600")}>{pinMsg.text}</p>}
+              <label className="label !text-sm !font-semibold !mb-1.5" style={{color:"#6366f1"}}>Pincode</label>
+              <input className="input !px-4 !py-3 !text-base" value={form.pincode} onChange={(e) => onPincode(e.target.value)} placeholder="6 digits" />
+              {pinMsg && <p className={"text-xs mt-1 " + (pinMsg.kind === "ok" ? "text-emerald-600" : pinMsg.kind === "loading" ? "text-gray-500" : pinMsg.kind === "warn" ? "text-amber-600" : "text-red-600")}>{pinMsg.text}</p>}
             </div>
-            <F label="City"><input className="input" value={form.city} onChange={(e) => set("city", e.target.value)} /></F>
-            <F label="State"><select className="input" value={form.stateId} onChange={(e) => { set("stateId", e.target.value); set("districtId", ""); setDistrictText(""); }}><option value="">-</option>{states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></F>
-            <F label="District"><input className="input" list="district-options" placeholder="Type district name" value={districtText} onChange={(e) => { setDistrictText(e.target.value); set("districtId", ""); }} /><datalist id="district-options">{districts.map((dd) => <option key={dd.id} value={dd.name} />)}</datalist></F>
-            <F label="Source"><select className="input" value={form.source} onChange={(e) => set("source", e.target.value)}>{sourceOptions.map((s) => <option key={s} value={s}>{s}</option>)}</select></F>
-            <F label="Status"><select className="input" value={form.orderStatus} onChange={(e) => { set("orderStatus", e.target.value); set("followUpDate", ""); }}>{(form.orderStatus && !statuses.includes(form.orderStatus) ? [form.orderStatus, ...statuses] : statuses).map((s) => <option key={s} value={s}>{s}</option>)}</select></F>
+            <F label="City"><input className="input !px-4 !py-3 !text-base" value={form.city} onChange={(e) => set("city", e.target.value)} /></F>
+            <F label="State"><select className="input !px-4 !py-3 !text-base" value={form.stateId} onChange={(e) => { set("stateId", e.target.value); set("districtId", ""); setDistrictText(""); }}><option value="">-</option>{states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></F>
+            <F label="District"><input className="input !px-4 !py-3 !text-base" list="district-options" placeholder="Type district name" value={districtText} onChange={(e) => { setDistrictText(e.target.value); set("districtId", ""); }} /><datalist id="district-options">{districts.map((dd) => <option key={dd.id} value={dd.name} />)}</datalist></F>
+            <F label="Source"><select className="input !px-4 !py-3 !text-base" value={form.source} onChange={(e) => set("source", e.target.value)}>{sourceOptions.map((s) => <option key={s} value={s}>{s}</option>)}</select></F>
+            <F label="Status"><select className="input !px-4 !py-3 !text-base" value={form.orderStatus} onChange={(e) => { set("orderStatus", e.target.value); set("followUpDate", ""); }}>{(form.orderStatus && !statuses.includes(form.orderStatus) ? [form.orderStatus, ...statuses] : statuses).map((s) => <option key={s} value={s}>{s}</option>)}</select></F>
             {needsFollowUp && (
-              <div className={"md:col-span-2 xl:col-span-3 rounded-xl border-2 p-3 " + (form.orderStatus === "Callback" ? "border-orange-300 bg-orange-50" : form.orderStatus === "Future Delivery" ? "border-blue-300 bg-blue-50" : "border-amber-300 bg-amber-50")}>
-                <label className={"block text-xs font-bold mb-1 " + (form.orderStatus === "Callback" ? "text-orange-700" : form.orderStatus === "Future Delivery" ? "text-blue-700" : "text-amber-700")}>
+              <div className={"md:col-span-2 lg:col-span-3 rounded-xl border-2 p-3 " + (form.orderStatus === "Callback" ? "border-orange-300 bg-orange-50" : form.orderStatus === "Future Delivery" ? "border-blue-300 bg-blue-50" : "border-amber-300 bg-amber-50")}>
+                <label className={"block text-sm font-bold mb-1.5 " + (form.orderStatus === "Callback" ? "text-orange-700" : form.orderStatus === "Future Delivery" ? "text-blue-700" : "text-amber-700")}>
                   {isOptional ? "🔔 " : "📅 "}{fuLabel}{!isOptional && <span className="text-red-500 ml-1">*</span>}
                   {maxDateStr && <span className="ml-2 text-xs font-normal text-gray-400">(Today to {maxDateStr})</span>}
                 </label>
-                <input type="date" className="input w-full" value={form.followUpDate} min={todayStr} max={maxDateStr || undefined} onChange={(e) => set("followUpDate", e.target.value)} />
+                <input type="date" className="input w-full !px-4 !py-3 !text-base" value={form.followUpDate} min={todayStr} max={maxDateStr || undefined} onChange={(e) => set("followUpDate", e.target.value)} />
                 {form.followUpDate && (
                   <div className="mt-1 flex items-center justify-between">
                     <span className="text-xs text-gray-500">Selected: <b>{new Date(form.followUpDate + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</b></span>
@@ -382,18 +382,18 @@ export function OrderForm({ orderId }: { orderId?: string }) {
               </div>
             )}
             {!needsFollowUp && form.followUpDate && (
-              <div className="md:col-span-2 xl:col-span-3 text-xs text-gray-400 flex items-center gap-2">
+              <div className="md:col-span-2 lg:col-span-3 text-xs text-gray-400 flex items-center gap-2">
                 <span>Existing follow-up: <b>{new Date(form.followUpDate + "T00:00:00").toLocaleDateString("en-IN")}</b></span>
                 <button type="button" className="text-red-400 hover:underline" onClick={() => set("followUpDate", "")}>Clear</button>
               </div>
             )}
-            <div className="md:col-span-2 xl:col-span-3"><F label="Remark"><textarea className="input" rows={2} value={form.remark} onChange={(e) => set("remark", e.target.value)} /></F></div>
+            <div className="md:col-span-2 lg:col-span-3"><F label="Remark"><textarea className="input !px-4 !py-2.5 !text-base" rows={1} value={form.remark} onChange={(e) => set("remark", e.target.value)} /></F></div>
           </div>
         </div>
 
         {isEdit && (
           <div className="card p-4">
-            <div className="-mx-4 -mt-4 mb-3 px-4 py-3 rounded-t-xl text-white font-bold flex items-center gap-2 shadow-sm" style={{background:"linear-gradient(135deg,#7c3aed,#2563eb)"}}><span>{"\uD83D\uDCDC"}</span>Order Timeline</div>
+            <div className="-mx-4 -mt-4 mb-3 px-4 py-3 rounded-t-xl text-white text-lg font-bold flex items-center gap-2 shadow-sm" style={{background:"linear-gradient(135deg,#7c3aed,#2563eb)"}}><span>{"\uD83D\uDCDC"}</span>Order Timeline</div>
             <div className="max-h-96 overflow-auto pr-1">
               {timeline.length === 0 && <p className="text-xs text-gray-400 p-3">Abhi koi activity nahi. Order create, assign, har status-change aur shipping update yahan ek hi jagah, sabse naya upar dikhega.</p>}
               {timeline.length > 0 && (() => {
@@ -422,25 +422,25 @@ export function OrderForm({ orderId }: { orderId?: string }) {
         )}
         </div>
 
-        <div className="space-y-4">
+        <div className="space-y-3">
           <div className="card p-4">
-            <div className="-mx-4 -mt-4 mb-4 px-4 py-3 rounded-t-xl text-white font-bold flex items-center gap-2 shadow-sm" style={{background:"linear-gradient(135deg,#22C55E,#16A34A)"}}><span>{"\uD83D\uDCB0"}</span>Payment Information</div>
-            <div className="space-y-3">
-              <F label="Unit Price (Rs)"><input className="input" type="number" value={form.price} onChange={(e) => set("price", e.target.value)} /></F>
-              <F label="Total Amount (Rs)"><input className="input" type="number" value={form.totalAmount} onChange={(e) => set("totalAmount", e.target.value)} placeholder={"auto: " + (Number(form.price) * qty)} /></F>
-              <F label="Online Payment Received (Rs)"><input className="input" type="number" value={form.onlinePaid} onChange={(e) => set("onlinePaid", e.target.value)} /></F>
-              <div className="rounded-lg px-3 py-3 flex items-center justify-between border-2" style={{background: balance>0?"#fef2f2":"#f0fdf4", borderColor: balance>0?"#fecaca":"#bbf7d0"}}>
+            <div className="-mx-4 -mt-4 mb-3 px-4 py-3 rounded-t-xl text-white text-lg font-bold flex items-center gap-2 shadow-sm" style={{background:"linear-gradient(135deg,#22C55E,#16A34A)"}}><span>{"\uD83D\uDCB0"}</span>Payment Information</div>
+            <div className="space-y-2.5">
+              <F label="Unit Price (Rs)"><input className="input !px-4 !py-3 !text-base" type="number" value={form.price} onChange={(e) => set("price", e.target.value)} /></F>
+              <F label="Total Amount (Rs)"><input className="input !px-4 !py-3 !text-base" type="number" value={form.totalAmount} onChange={(e) => set("totalAmount", e.target.value)} placeholder={"auto: " + (Number(form.price) * qty)} /></F>
+              <F label="Online Payment Received (Rs)"><input className="input !px-4 !py-3 !text-base" type="number" value={form.onlinePaid} onChange={(e) => set("onlinePaid", e.target.value)} /></F>
+              <div className="rounded-lg px-3 py-2.5 flex items-center justify-between border-2" style={{background: balance>0?"#fef2f2":"#f0fdf4", borderColor: balance>0?"#fecaca":"#bbf7d0"}}>
                 <span className={"text-sm font-bold " + (balance>0?"text-red-700":"text-green-700")}>Balance / COD Collectable</span>
-                <span className={"text-xl font-extrabold " + (balance>0?"text-red-600":"text-green-600")}>Rs {balance}</span>
+                <span className={text-2xl font-extrabold " + (balance>0?"text-red-600":"text-green-600")}>Rs {balance}</span>
               </div>
-              <F label="Payment Mode"><select className="input" value={form.paymentMode} onChange={(e) => set("paymentMode", e.target.value)}><option>COD</option><option>Prepaid</option><option>Partial</option></select></F>
-              <F label="Payment Status"><select className="input" value={form.paymentStatus} onChange={(e) => set("paymentStatus", e.target.value)}><option>Pending</option><option>Completed</option></select></F>
+              <F label="Payment Mode"><select className="input !px-4 !py-3 !text-base" value={form.paymentMode} onChange={(e) => set("paymentMode", e.target.value)}><option>COD</option><option>Prepaid</option><option>Partial</option></select></F>
+              <F label="Payment Status"><select className="input !px-4 !py-3 !text-base" value={form.paymentStatus} onChange={(e) => set("paymentStatus", e.target.value)}><option>Pending</option><option>Completed</option></select></F>
             </div>
           </div>
 
           {isEdit && (
             <div className="card p-4">
-              <div className="-mx-4 -mt-4 mb-4 px-4 py-3 rounded-t-xl text-white font-bold flex items-center gap-2 shadow-sm" style={{background:"linear-gradient(135deg,#ef4444,#b91c1c)"}}><span>{"\uD83D\uDE9A"}</span>Shiprocket</div>
+              <div className="-mx-4 -mt-4 mb-3 px-4 py-3 rounded-t-xl text-white text-lg font-bold flex items-center gap-2 shadow-sm" style={{background:"linear-gradient(135deg,#ef4444,#b91c1c)"}}><span>{"\uD83D\uDE9A"}</span>Shiprocket</div>
               {order?.awbCode ? (
                 <div className="space-y-2 text-sm">
                   <div className="flex justify-between"><span className="text-gray-500">Courier</span><span className="font-semibold text-gray-800">{order.courierName || "-"}</span></div>
@@ -476,23 +476,23 @@ export function OrderForm({ orderId }: { orderId?: string }) {
             </div>
           )}
           <div className="card p-4">
-            <div className="-mx-4 -mt-4 mb-4 px-4 py-3 rounded-t-xl text-white font-bold flex items-center gap-2 shadow-sm" style={{background:"linear-gradient(135deg,#8B5CF6,#7C3AED)"}}><span>{"\uD83D\uDCBC"}</span>Lead Assignment</div>
+            <div className="-mx-4 -mt-4 mb-3 px-4 py-3 rounded-t-xl text-white text-lg font-bold flex items-center gap-2 shadow-sm" style={{background:"linear-gradient(135deg,#8B5CF6,#7C3AED)"}}><span>{"\uD83D\uDCBC"}</span>Lead Assignment</div>
             {canAssign ? (
               <F label="Lead Owner (assign / change)">
-                <select className="input" value={form.leadOwnerId} onChange={(e) => set("leadOwnerId", e.target.value)}>
+                <select className="input !px-4 !py-3 !text-base" value={form.leadOwnerId} onChange={(e) => set("leadOwnerId", e.target.value)}>
                   <option value="">Not assigned</option>
                   {assignable.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                 </select>
               </F>
             ) : (
               <div>
-                <label className="label">Lead Owner</label>
-                <p className="text-sm font-medium text-gray-800 px-1 py-2">{order?.leadOwner?.name || "Not assigned"}</p>
+                <label className="label !text-sm !font-semibold !mb-1.5">Lead Owner</label>
+                <p className="text-base font-medium text-gray-800 px-1 py-3">{order?.leadOwner?.name || "Not assigned"}</p>
               </div>
             )}
             <div className="mt-3">
               <F label="Dealer (optional)">
-                <select className="input" value={form.dealerId} onChange={(e) => set("dealerId", e.target.value)}>
+                <select className="input !px-4 !py-3 !text-base" value={form.dealerId} onChange={(e) => set("dealerId", e.target.value)}>
                   <option value="">No dealer</option>
                   {dealers.filter((d) => d.isActive || String(d.id) === String(form.dealerId)).map((d) => (
                     <option key={d.id} value={d.id}>{d.name}{d.city ? " (" + d.city + ")" : ""}{!d.isActive ? " (disabled)" : ""}</option>
@@ -516,5 +516,5 @@ export function OrderForm({ orderId }: { orderId?: string }) {
 const FIELD_ACCENT: Record<string, string> = {"Customer Name":"#22c55e","Alternate Mobile (optional)":"#06b6d4","Email (optional)":"#8b5cf6","Product":"#f97316","Quantity":"#f97316","Address":"#14b8a6","City":"#0ea5e9","State":"#1d4ed8","District":"#7c3aed","Source":"#22c55e","Status":"#f97316","Remark":"#64748b","Unit Price (Rs)":"#16a34a","Total Amount (Rs)":"#16a34a","Online Payment Received (Rs)":"#2563eb","Payment Mode":"#16a34a","Payment Status":"#16a34a","Lead Owner (assign / change)":"#8b5cf6"};
 function F({ label, children }: { label: string; children: React.ReactNode }) {
   const a = FIELD_ACCENT[label];
-  return <div className={a ? "border-l-[3px] pl-2" : ""} style={a ? { borderColor: a } : undefined}><label className="label" style={a ? { color: a } : undefined}>{label}</label>{children}</div>;
+  return <div className={a ? "border-l-[3px] pl-2" : ""} style={a ? { borderColor: a } : undefined}><label className="label !text-sm !font-semibold !mb-1.5" style={a ? { color: a } : undefined}>{label}</label>{children}</div>;
 }
