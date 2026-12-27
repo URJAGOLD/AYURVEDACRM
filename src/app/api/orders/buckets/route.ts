@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requirePermission, ok } from "@/lib/apiHelpers";
-import { can, scopeFilter } from "@/lib/permissions";
+import { requirePermission, ok, bad } from "@/lib/apiHelpers";
+import { can, scopeFilter, isAdminOrManager } from "@/lib/permissions";
 import {
   BUCKET_MAP, CHIPS, chipWhere, istBounds,
   buildOrdersWhere, needsRepeatPhones, resolveRepeatPhones,
@@ -21,6 +21,9 @@ export async function GET(req: NextRequest) {
   if (g instanceof Response) return g;
   const { user } = g;
   const sp = req.nextUrl.searchParams;
+  // Adhure order (Abandoned Cart) sirf Super Admin/Admin/Manager (Ravi 27 Dec).
+  if (!isAdminOrManager(user) && (sp.get("source") || "").split(",").map((v) => v.trim()).includes("Abandoned Cart"))
+    return bad("Adhure order sirf Super Admin/Admin/Manager ke liye hain", 403);
   const scope = scopeFilter(user);
   const viewAll = can(user, "orders.viewAll");
   const bounds = istBounds();

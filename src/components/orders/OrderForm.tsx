@@ -640,7 +640,7 @@ export function OrderForm({ orderId }: { orderId?: string }) {
                 {row("Delivery Office", form.subPostOffice || offices[0]?.place || "")}
                 {row("Label Print", labelRow ? ("Print hua · " + fmtIST(labelRow.createdAt) + (labelRow.addedBy?.name || labelRow.addedByName ? " · " + (labelRow.addedBy?.name || labelRow.addedByName) : "")) : "Abhi print nahi hua")}
                 <div className="flex flex-wrap gap-2 pt-1">
-                  <a href="/india-post" className="rounded-lg bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-200">Edit</a>
+                  {(user?.role === "SUPER_ADMIN" || user?.role === "MANAGER") && <a href="/india-post" className="rounded-lg bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-200">Edit</a>}
                   <button type="button" disabled={!!ipBusy} onClick={trackIndiaPost} className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50">{ipBusy === "track" ? "..." : "Track"}</button>
                   <button type="button" onClick={() => { navigator.clipboard?.writeText(bk.barcode); setIpMsg("Article No copied"); }} className="rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-200">Copy</button>
                   <a href="https://www.indiapost.gov.in/" target="_blank" rel="noreferrer" className="rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100">Tracking Link</a>

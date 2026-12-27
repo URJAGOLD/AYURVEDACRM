@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requirePermission, ok, bad, audit } from "@/lib/apiHelpers";
-import { can, scopeFilter } from "@/lib/permissions";
+import { can, scopeFilter, isAdminOrManager } from "@/lib/permissions";
 import { buildOrderCode } from "@/lib/excel";
 import {
   REVENUE_STATUSES, ACTIVITY_SOURCES,
@@ -22,6 +22,9 @@ export async function GET(req: NextRequest) {
   if (g instanceof Response) return g;
   const { user } = g;
   const sp = req.nextUrl.searchParams;
+  // Adhure order (Abandoned Cart) sirf Super Admin/Admin/Manager (Ravi 27 Dec).
+  if (!isAdminOrManager(user) && (sp.get("source") || "").split(",").map((v) => v.trim()).includes("Abandoned Cart"))
+    return bad("Adhure order sirf Super Admin/Admin/Manager ke liye hain", 403);
   const page = Math.max(1, Number(sp.get("page") || 1));
   const limit = Math.min(50000, Math.max(1, Number(sp.get("limit") || 10)));
   const scope = scopeFilter(user);

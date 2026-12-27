@@ -40,9 +40,9 @@ export const PERMISSION_CATALOG: PermissionModule[] = [
     { key: "shiprocket.cancel", label: "Cancel shipment" },
   ]},
   { module: "indiapost", label: "India Post", permissions: [
-    { key: "indiapost.view", label: "View India Post section & bookings" },
+    { key: "indiapost.view", label: "View India Post section & bookings (sirf Super Admin/Admin/Manager)" },
     { key: "indiapost.book", label: "Book order on India Post (manual barcode / API)" },
-    { key: "indiapost.settings", label: "Manage India Post barcode series & defaults" },
+    { key: "indiapost.settings", label: "Manage India Post barcode series & defaults (sirf Super Admin/Admin/Manager)" },
   ]},
   { module: "metacapi", label: "Meta Conversions API", permissions: [
     { key: "metaCapi.settings", label: "Manage Meta Conversions API settings & test Purchase" },
@@ -78,10 +78,10 @@ export const ROLE_PRESETS: Record<RoleName, PermissionKey[]> = {
     "orders.view","orders.viewAll","orders.create","orders.edit","orders.export","orders.import",
     "orders.assignAgent","orders.assignDealer","orders.changeStatus",
     "shiprocket.book","shiprocket.pickup","shiprocket.track","shiprocket.label","shiprocket.cancel",
-    "indiapost.view","indiapost.book",
+    "indiapost.view","indiapost.book","indiapost.settings",
     "masters.view","masters.manage","reports.view","whatsapp.view","whatsapp.send",
   ],
-  AGENT: ["orders.view","orders.edit","orders.changeStatus","shiprocket.track","indiapost.view","masters.view","whatsapp.view","whatsapp.send"],
+  AGENT: ["orders.view","orders.edit","orders.changeStatus","shiprocket.track","indiapost.book","masters.view","whatsapp.view","whatsapp.send"],
   VIEWER: ["orders.view","orders.viewAll","reports.view","masters.view"],
   DEALER: ["orders.view","orders.edit","orders.changeStatus","shiprocket.track"],
 };
@@ -127,6 +127,17 @@ export function canAssign(user: AuthUser | null | undefined): boolean {
 export function canSeeFreshRecycleAllocation(user: AuthUser | null | undefined): boolean {
   if (!user) return false;
   return user.role === "SUPER_ADMIN" || user.role === "MANAGER";
+}
+
+/**
+ * Hard role gate (Ravi, 27 Dec 2026): India Post section/account aur
+ * adhure order (Abandoned) sirf SUPER_ADMIN / MANAGER ("Admin") ko dikhen.
+ * AGENT order se India Post booking kar sakta hai, lekin section/settings
+ * aur adhure order ke saath chhedkhani nahi. Role-based hai — permission
+ * checkbox tick karne se bhi agent ko ye access nahi milega.
+ */
+export function isAdminOrManager(user: AuthUser | null | undefined): boolean {
+  return !!user && (user.role === "SUPER_ADMIN" || user.role === "MANAGER");
 }
 
 /** Phase 2A: Settings (CRM Control Center) is restricted to SUPER_ADMIN only. */

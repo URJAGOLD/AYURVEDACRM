@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
-import { requirePermission, ok, bad, audit } from "@/lib/apiHelpers";
-import { can } from "@/lib/permissions";
+import { requireAuth, ok, bad, audit } from "@/lib/apiHelpers";
+import { isAdminOrManager } from "@/lib/permissions";
 import {
   getIndiaPostConfig, saveIndiaPostConfig, barcodeStats, parseBarcode,
   indiaPostApiStatus, type IndiaPostConfig,
@@ -9,17 +9,31 @@ import {
 export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
-  const g = requirePermission(req, "indiapost.view");
+  const g = requireAuth(req);
   if (g instanceof Response) return g;
   const config = await getIndiaPostConfig();
+  // Hard role gate (Ravi 27 Dec): pura India Post account/barcode series sirf
+  // Super Admin/Admin/Manager ko. Agent ko order booking/label ke liye sirf
+  // sender + parcel defaults milte hain, account details nahi.
+  if (!isAdminOrManager(g.user)) {
+    const { enabled, defaultService, senderName, senderCompany, senderAddress, senderAddress2,
+      senderCity, senderState, senderPincode, senderPhone, senderEmail,
+      defaultWeightGrams, defaultLengthCm, defaultBreadthCm, defaultHeightCm, codEnabled } = config;
+    return ok({
+      config: { enabled, defaultService, senderName, senderCompany, senderAddress, senderAddress2,
+        senderCity, senderState, senderPincode, senderPhone, senderEmail,
+        defaultWeightGrams, defaultLengthCm, defaultBreadthCm, defaultHeightCm, codEnabled },
+      stats: null, api: { ready: indiaPostApiStatus(config).ready },
+    });
+  }
   const stats = await barcodeStats(config);
   return ok({ config, stats, api: indiaPostApiStatus(config) });
 }
 
 export async function PUT(req: NextRequest) {
-  const g = requirePermission(req, "indiapost.view");
+  const g = requireAuth(req);
   if (g instanceof Response) return g;
-  if (!can(g.user, "indiapost.settings")) return bad("India Post settings badalne ki access nahi hai", 403);
+  if (!isAdminOrManager(g.user)) return bad("India Post settings sirf Super Admin/Admin/Manager badal sakte hain", 403);
   const b = await req.json().catch(() => ({}));
   const current = await getIndiaPostConfig();
   const str = (v: any, d: string) => (typeof v === "string" ? v.trim().slice(0, 300) : d);

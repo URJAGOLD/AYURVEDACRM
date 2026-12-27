@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requirePermission, ok, bad, audit } from "@/lib/apiHelpers";
-import { can, scopeFilter } from "@/lib/permissions";
+import { requireAuth, ok, bad, audit } from "@/lib/apiHelpers";
+import { can, scopeFilter, isAdminOrManager } from "@/lib/permissions";
 import {
   getIndiaPostConfig, barcodeStats, allocateBarcode, indiaPostApiStatus, indiaPostApiBook, indiaPostTrack,
   indiaPostNotReadyMessage, extractIndiaPostEvents, applyIndiaPostTrackingEvents,
@@ -11,20 +11,28 @@ import { syncStockForOrder } from "@/lib/inventory";
 export const runtime = "nodejs";
 
 const BOOKING_INCLUDE = {
-  order: { select: { id: true, orderCode: true, customerName: true, contactNumber: true, address: true, city: true, pincode: true, orderStatus: true } },
+  order: { select: { id: true, orderCode: true, customerName: true, contactNumber: true, address: true, city: true, pincode: true, orderStatus: true, leadOwnerId: true, dealerId: true } },
   trackingEvents: { orderBy: { eventAt: "desc" as const }, take: 20 },
 };
 
 // List bookings (recent first, optional ?q= search + ?status= filter)
 // or one order's booking with ?orderId=. Tracking events (latest 20) included.
 export async function GET(req: NextRequest) {
-  const g = requirePermission(req, "indiapost.view");
+  const g = requireAuth(req);
   if (g instanceof Response) return g;
   const orderId = Number(req.nextUrl.searchParams.get("orderId") || 0);
   if (orderId) {
+    // Per-order booking agent ko bhi dikhegi (apne order par), taaki wo
+    // Book with India Post / Track / Label kar sake.
     const booking = await prisma.indiaPostBooking.findUnique({ where: { orderId }, include: BOOKING_INCLUDE });
+    if (booking && !isAdminOrManager(g.user) && !can(g.user, "orders.viewAll")) {
+      const own = g.user.role === "DEALER" ? booking.order.dealerId === g.user.dealerId : booking.order.leadOwnerId === g.user.id;
+      if (!own) return bad("Ye order aapko assign nahi hai", 403);
+    }
     return ok({ booking });
   }
+  // Puri bookings list = India Post section, sirf Super Admin/Admin/Manager.
+  if (!isAdminOrManager(g.user)) return bad("India Post section sirf Super Admin/Admin/Manager ke liye hai", 403);
   const q = (req.nextUrl.searchParams.get("q") || "").trim();
   const status = (req.nextUrl.searchParams.get("status") || "").trim();
   const and: any[] = [];
@@ -62,9 +70,12 @@ export async function GET(req: NextRequest) {
 // mode "api": only when env credentials + INDIA_POST_API_ENABLED=true;
 // otherwise honest 409 activation-pending, nothing recorded as booked.
 export async function POST(req: NextRequest) {
-  const g = requirePermission(req, "indiapost.view");
+  const g = requireAuth(req);
   if (g instanceof Response) return g;
-  if (!can(g.user, "indiapost.book")) return bad("India Post booking ki access nahi hai", 403);
+  // Agent order se Book with India Post kar sakta hai (Ravi 27 Dec);
+  // section/settings band hai, booking khuli hai.
+  if (!(isAdminOrManager(g.user) || g.user.role === "AGENT" || can(g.user, "indiapost.book")))
+    return bad("India Post booking ki access nahi hai", 403);
   const b = await req.json().catch(() => ({}));
   const orderId = Number(b.orderId);
   if (!Number.isInteger(orderId) || orderId <= 0) return bad("orderId required");
@@ -192,14 +203,19 @@ export async function POST(req: NextRequest) {
 // status MANUAL_BOOKED, order GPO Done. action "track": direct/gateway
 // tracking bulk; events are stored (deduped) and mapped like the webhook.
 export async function PATCH(req: NextRequest) {
-  const g = requirePermission(req, "indiapost.view");
+  const g = requireAuth(req);
   if (g instanceof Response) return g;
-  if (!can(g.user, "indiapost.book")) return bad("India Post booking ki access nahi hai", 403);
+  // Agent order se Book with India Post kar sakta hai (Ravi 27 Dec);
+  // section/settings band hai, booking khuli hai.
+  if (!(isAdminOrManager(g.user) || g.user.role === "AGENT" || can(g.user, "indiapost.book")))
+    return bad("India Post booking ki access nahi hai", 403);
   const b = await req.json().catch(() => ({}));
   const orderId = Number(b.orderId);
   if (!Number.isInteger(orderId) || orderId <= 0) return bad("orderId required");
   const booking = await prisma.indiaPostBooking.findUnique({ where: { orderId }, include: { order: true } });
   if (!booking) return bad("Is order ki India Post booking nahi hai", 404);
+  if (!isAdminOrManager(g.user) && !can(g.user, "orders.viewAll") && booking.order.leadOwnerId !== g.user.id)
+    return bad("Ye order aapko assign nahi hai", 403);
 
   if (b.action === "manual-booked") {
     const tariff = b.tariff != null && Number.isFinite(Number(b.tariff)) ? Number(b.tariff) : booking.tariff;

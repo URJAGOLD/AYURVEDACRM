@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/apiClient";
 import { useAuth } from "@/store/auth";
+import { useRouter } from "next/navigation";
 
 const WEBHOOK_URL = "https://crm.rohtakhospital.shop/api/india-post/webhook";
 const STATUS_FILTERS = [
@@ -10,7 +11,10 @@ const STATUS_FILTERS = [
 ];
 
 export default function IndiaPostPage() {
-  const { can } = useAuth();
+  const { user } = useAuth();
+  const router = useRouter();
+  const isAdmin = user?.role === "SUPER_ADMIN" || user?.role === "MANAGER";
+  useEffect(() => { if (user && !isAdmin) router.replace("/orders"); }, [user, isAdmin, router]);
   const [config, setConfig] = useState<any>(null);
   const [stats, setStats] = useState<any>(null);
   const [apiStatus, setApiStatus] = useState<any>(null);
@@ -37,7 +41,7 @@ export default function IndiaPostPage() {
       await loadBookings("", "");
     } catch (e: any) { setMsg(e.message); }
   }
-  useEffect(() => { load(); }, []);
+  useEffect(() => { if (isAdmin) load(); }, [isAdmin]);
   // Server-side search/filter (debounced); client filter below keeps the
   // table instant while typing.
   useEffect(() => {
@@ -65,8 +69,9 @@ export default function IndiaPostPage() {
     } catch (e: any) { setMsg(e.message); } finally { setSaving(false); }
   }
 
+  if (!isAdmin) return <div className="p-6 text-sm text-gray-500">India Post section sirf Super Admin/Admin/Manager ke liye hai.</div>;
   if (!config) return <div className="p-6 text-sm text-gray-500">{msg || "Loading India Post..."}</div>;
-  const canSettings = can("indiapost.settings");
+  const canSettings = isAdmin;
 
   return (
     <div className="p-6 space-y-5">

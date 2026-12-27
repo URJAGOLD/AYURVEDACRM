@@ -2,19 +2,27 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/apiClient";
+import { useAuth } from "@/store/auth";
+import { useRouter } from "next/navigation";
 
 // अधूरे ऑर्डर — abandoned-cart orders (original CRM section, ported 26 Dec 2026).
 // Rows come from ingest with source "Abandoned Cart" and are hidden from
 // Manage Orders; this view lists them for follow-up calling.
 export default function AbandonedPage() {
+  const { user } = useAuth();
+  const router = useRouter();
+  const isAdmin = user?.role === "SUPER_ADMIN" || user?.role === "MANAGER";
+  useEffect(() => { if (user && !isAdmin) router.replace("/orders"); }, [user, isAdmin, router]);
   const [orders, setOrders] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [msg, setMsg] = useState("");
   useEffect(() => {
+    if (!isAdmin) return;
     api.get("/api/orders?source=" + encodeURIComponent("Abandoned Cart") + "&limit=200")
       .then((d) => { setOrders(d.orders || []); setTotal(d.total ?? (d.orders || []).length); })
       .catch((e: any) => setMsg(e.message));
-  }, []);
+  }, [isAdmin]);
+  if (!isAdmin) return <div className="p-6 text-sm text-gray-500">Adhure order sirf Super Admin/Admin/Manager ke liye hain.</div>;
   return (
     <div className="p-6">
       <h1 className="text-xl font-bold text-gray-900">अधूरे ऑर्डर (Abandoned)</h1>

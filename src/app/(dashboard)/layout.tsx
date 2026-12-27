@@ -6,7 +6,7 @@ import { useAuth } from "@/store/auth";
 import { useHydrated } from "@/lib/useHydrated";
 import GlobalSearch from "@/components/GlobalSearch";
 
-interface NavItem { href: string; label: string; icon: string; perm?: string; superOnly?: boolean; }
+interface NavItem { href: string; label: string; icon: string; perm?: string; superOnly?: boolean; adminOnly?: boolean; }
 const NAV: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: "\uD83D\uDCCA", perm: "orders.view" },
   { href: "/orders", label: "Manage Orders", icon: "\uD83D\uDCE6", perm: "orders.view" },
@@ -19,10 +19,10 @@ const NAV: NavItem[] = [
   { href: "/audit", label: "Audit Logs", icon: "\uD83D\uDCDC", perm: "users.manage" },
   { href: "/shiprocket", label: "Shiprocket", icon: "\uD83D\uDE9A", perm: "users.manage" },
   { href: "/inventory", label: "Inventory", icon: "\uD83C\uDFED", perm: "inventory.view" },
-  { href: "/india-post", label: "India Post", icon: "\uD83D\uDCEE", perm: "indiapost.view" },
+  { href: "/india-post", label: "India Post", icon: "\uD83D\uDCEE", adminOnly: true },
   { href: "/meta-capi", label: "Meta Conversions API", icon: "\uD83C\uDFAF", perm: "metaCapi.settings" },
   { href: "/whatsapp", label: "WhatsApp", icon: "\uD83D\uDCAC", perm: "whatsapp.view" },
-  { href: "/abandoned", label: "अधूरे ऑर्डर", icon: "\uD83D\uDED2", perm: "orders.view" },
+  { href: "/abandoned", label: "अधूरे ऑर्डर", icon: "\uD83D\uDED2", adminOnly: true },
 ];
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -36,7 +36,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   useEffect(() => { setOpen(false); }, [pathname]);
   if (!hydrated) return null;
   if (!token || !user) return null;
-  const visible = NAV.filter((n) => (n.superOnly ? user.role === "SUPER_ADMIN" : (!n.perm || can(n.perm))));
+  const visible = NAV.filter((n) => (n.superOnly ? user.role === "SUPER_ADMIN" : n.adminOnly ? (user.role === "SUPER_ADMIN" || user.role === "MANAGER") : (!n.perm || can(n.perm))));
   const signOut = () => { logout(); router.replace("/login"); };
 
   return (
