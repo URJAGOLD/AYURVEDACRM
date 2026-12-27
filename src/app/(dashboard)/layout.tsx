@@ -23,7 +23,6 @@ const NAV: NavItem[] = [
   { href: "/meta-capi", label: "Meta Conversions API", icon: "\uD83C\uDFAF", perm: "metaCapi.settings" },
   { href: "/whatsapp", label: "WhatsApp", icon: "\uD83D\uDCAC", perm: "whatsapp.view" },
   { href: "/abandoned", label: "अधूरे ऑर्डर", icon: "\uD83D\uDED2", adminOnly: true },
-  { href: "/website-analytics", label: "Website Analytics", icon: "\uD83D\uDCC9", adminOnly: true },
 ];
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {

@@ -172,21 +172,5 @@ export async function POST(req: NextRequest) {
   await prisma.orderHistory.create({
     data: { orderId: order.id, status: "New", remark: "Website se order aaya (rohtakhospital.shop)", addedByName: "Website" },
   });
-  // Partial lead converted mark karo (sessionId ya same mobile, 27 Dec 2026)
-  // + submit event analytics ke liye. Fail ho to order par asar nahi.
-  try {
-    const sessionId = clean(b.sessionId, 80);
-    await prisma.websitePartialLead.updateMany({
-      where: {
-        converted: false,
-        OR: [...(sessionId ? [{ sessionId }] : []), { mobile }],
-      },
-      data: { converted: true, convertedAt: new Date(), orderId: order.id },
-    });
-    if (sessionId) {
-      const ev = await prisma.websiteVisit.findFirst({ where: { sessionId, event: "submit" }, select: { id: true } });
-      if (!ev) await prisma.websiteVisit.create({ data: { sessionId, event: "submit", pageUrl: landingUrl } });
-    }
-  } catch {}
   return json(req, { ok: true, orderId: order.id, orderCode: order.orderCode, amount }, 201);
 }
