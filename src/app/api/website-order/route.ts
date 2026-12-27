@@ -14,6 +14,10 @@ export const runtime = "nodejs";
  * amount that does not match is rejected (website falls back to WhatsApp,
  * so no order is lost). fbp/fbc/IP/user-agent/UTM are stored on the order
  * so the Delivered Purchase Conversions API event matches strongly.
+ * Address and pincode are OPTIONAL (27 Dec 2026): name + valid mobile +
+ * pack + correct amount is enough; a missing/incomplete address is
+ * flagged in the remark for confirmation on call. A pincode that is
+ * provided but malformed is still rejected.
  */
 
 const ALLOWED_ORIGINS = new Set([
@@ -80,7 +84,8 @@ export async function POST(req: NextRequest) {
   const name = clean(b.name, 120);
   const mobile = normalizePhone(clean(b.mobile || b.phone, 20));
   const address = clean(b.address, 500);
-  const pincode = clean(b.pincode, 10).replace(/\D/g, "");
+  const pincodeRaw = clean(b.pincode, 10);
+  const pincode = pincodeRaw.replace(/\D/g, "");
   const pack = Number(b.pack ?? b.quantity);
   const coupon = clean(b.coupon, 30).toUpperCase();
   const couponApplied = b.couponApplied === true || coupon === COUPON_CODE;
@@ -88,8 +93,8 @@ export async function POST(req: NextRequest) {
 
   if (name.length < 2) return json(req, { ok: false, error: "Naam bharein" }, 400);
   if (!/^[6-9]\d{9}$/.test(mobile)) return json(req, { ok: false, error: "Sahi 10 ankon ka mobile number bharein" }, 400);
-  if (address.length < 10) return json(req, { ok: false, error: "Poora pata bharein" }, 400);
-  if (!/^\d{6}$/.test(pincode)) return json(req, { ok: false, error: "Sahi 6 ankon ka pincode bharein" }, 400);
+  // Address optional; pincode optional too, but if provided it must be valid.
+  if (pincodeRaw && !/^\d{6}$/.test(pincode)) return json(req, { ok: false, error: "Sahi 6 ankon ka pincode bharein" }, 400);
   if (!PACK_PRICES[pack]) return json(req, { ok: false, error: "Pack 1, 2 ya 3 hona chahiye" }, 400);
   if (coupon && coupon !== COUPON_CODE) return json(req, { ok: false, error: "Coupon valid nahi hai" }, 400);
   if (paymentMode !== "COD") return json(req, { ok: false, error: "Sirf COD order yahan se hota hai" }, 400);
@@ -112,10 +117,13 @@ export async function POST(req: NextRequest) {
   if (recent) return json(req, { ok: true, duplicate: true, orderId: recent.id, orderCode: recent.orderCode });
 
   // Pincode -> city/state/district (same intelligence as ingest route).
+  // Only when a valid pincode was provided; otherwise city/state stay empty.
   let city = "";
   let stateId: number | null = null;
   let districtId: number | null = null;
-  const geo = (await prisma.pincode.findUnique({ where: { pincode } }).catch(() => null)) || lookupBundledPincode(pincode);
+  const geo = /^\d{6}$/.test(pincode)
+    ? (await prisma.pincode.findUnique({ where: { pincode } }).catch(() => null)) || lookupBundledPincode(pincode)
+    : null;
   if (geo) {
     if (geo.district) city = geo.district;
     if (geo.state) {
@@ -135,9 +143,11 @@ export async function POST(req: NextRequest) {
   }
   const landingUrl = clean(b.pageUrl || b.landingUrl, 500) || "https://rohtakhospital.shop/";
   const utmText = Object.entries(utm).map(([k, v]) => `${k}=${v}`).join(", ");
+  const addressIncomplete = address.length < 10 || !pincode;
   const remark =
     `Website order (rohtakhospital.shop) | ${pack} pack | COD ₹${amount}` +
     (couponApplied ? ` | Coupon ${COUPON_CODE}` : "") +
+    (addressIncomplete ? ` | Address call par confirm karna hai` : "") +
     (utmText ? ` | ${utmText}` : "");
 
   const maxRow = await prisma.order.aggregate({ _max: { id: true } });
