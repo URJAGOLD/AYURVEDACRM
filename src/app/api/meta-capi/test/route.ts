@@ -8,7 +8,8 @@ export const runtime = "nodejs";
 export async function POST(req: NextRequest) {
   const g = requirePermission(req, "metaCapi.settings");
   if (g instanceof Response) return g;
-  const r = await sendMetaTestPurchase();
+  const clientIp = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || req.headers.get("x-real-ip") || "";
+  const r = await sendMetaTestPurchase({ clientIp, clientUserAgent: req.headers.get("user-agent") || "" });
   await audit(g.user.id, "metacapi.testPurchase", "setting", "meta.capi", { ok: r.ok });
   if (!r.ok) return bad(r.message, 502);
   return ok({ message: r.message });

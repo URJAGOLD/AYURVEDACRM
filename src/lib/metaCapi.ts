@@ -10,7 +10,7 @@ import { encryptSecret, decryptSecret, isEncryptionReady } from "@/lib/crypto";
  * does not send. Settings live in Setting key "meta.capi"; the access token
  * is stored AES-256-GCM encrypted (APP_ENCRYPTION_KEY) and never returned to
  * the client. Env fallback: META_PIXEL_ID / META_CAPI_ACCESS_TOKEN /
- * META_TEST_EVENT_CODE. Dataset: 'Amrit Urja Website' (main ad account
+ * META_TEST_EVENT_CODE. Dataset: 'Rohtak Hospital Website' (main ad account
  * Amrit wellness only). Token is never logged.
  */
 export const META_CAPI_SETTINGS_KEY = "meta.capi";
@@ -109,7 +109,7 @@ async function postPurchaseEvent(
       event_time: Math.floor(Date.now() / 1000),
       event_id: event.eventId,
       action_source: "website",
-      event_source_url: event.eventSourceUrl || "https://amriturja.amritayurveda.shop/",
+      event_source_url: event.eventSourceUrl || "https://rohtakhospital.shop/",
       user_data: event.userData,
       custom_data: { currency: "INR", value: event.value, ...event.customData },
     }],
@@ -148,9 +148,22 @@ function buildUserData(order: any): Record<string, any> {
   if (order.city) userData.ct = [sha256(String(order.city).replace(/\s+/g, ""))];
   const stateName = order.state?.name;
   if (stateName) userData.st = [sha256(String(stateName).replace(/\s+/g, ""))];
-  if (order.pincode) userData.zp = [sha256(String(order.pincode))];
+  const zip = String(order.pincode || "").replace(/\D/g, "");
+  if (zip) userData.zp = [sha256(zip)];
   userData.country = [sha256("in")];
+  if (order.id) userData.external_id = [sha256(`crm-order-${order.id}`)];
   return userData;
+}
+
+/**
+ * Meta rejects events with too little customer info (subcode 2804050).
+ * A payload is sendable only with at least one strong identifier:
+ * hashed phone, hashed email, fbp or fbc. Name/city/zip/country alone
+ * are not enough, so such orders are skipped (marked FAILED, retryable)
+ * instead of burning a doomed API call.
+ */
+function hasSufficientUserData(userData: Record<string, any>): boolean {
+  return !!(userData.ph || userData.em || userData.fbp || userData.fbc);
 }
 
 export type MetaCapiSendResult =
@@ -183,6 +196,13 @@ export async function maybeSendMetaPurchase(orderId: number): Promise<MetaCapiSe
       return { state: "not_configured", message: "Pixel ID / Access Token set nahi hai — Purchase nahi gaya" };
     }
 
+    const userData = buildUserData(order);
+    if (!hasSufficientUserData(userData)) {
+      const message = "Customer info kam hai (phone/email/fbp/fbc nahi) — Meta Purchase reject kar deta, isliye nahi bheja";
+      await prisma.order.update({ where: { id: orderId }, data: { metaCapiStatus: "FAILED", metaCapiError: message } }).catch(() => {});
+      return { state: "failed", message };
+    }
+
     // Atomic claim: only one caller moves the order to SENDING.
     const claim = await prisma.order.updateMany({
       where: {
@@ -203,7 +223,7 @@ export async function maybeSendMetaPurchase(orderId: number): Promise<MetaCapiSe
         eventId: `crm-order-${order.id}-delivered`,
         value,
         eventSourceUrl: order.landingUrl || (order.source === "Website" ? "https://rohtakhospital.shop/" : undefined),
-        userData: buildUserData(order),
+        userData,
         customData: {
           order_id: String(order.id),
           content_name: order.productName || undefined,
@@ -230,17 +250,46 @@ export async function maybeSendMetaPurchaseBulk(orderIds: number[]): Promise<voi
   await Promise.allSettled(orderIds.map((id) => maybeSendMetaPurchase(id)));
 }
 
-export async function sendMetaTestPurchase(): Promise<{ ok: boolean; message: string }> {
+export async function sendMetaTestPurchase(
+  ctx?: { clientIp?: string; clientUserAgent?: string },
+): Promise<{ ok: boolean; message: string }> {
   const cfg = await resolveMetaCapi();
   if (!cfg.pixelId || !cfg.accessToken) {
     return { ok: false, message: "Pixel ID / Access Token set nahi hai — pehle settings save karein, phir test karein." };
   }
+  // Full test user_data: Meta rejects thin payloads (subcode 2804050
+  // "Insufficient customer information parameters"), so the test event
+  // carries the same fields a real website order would. All values are
+  // clearly-marked test data, hashed per Meta spec.
+  const nowMs = Date.now();
+  const userData: Record<string, any> = {
+    em: [sha256("crm.test@rohtakhospital.shop")],
+    ph: [sha256("919876543210")],
+    fn: [sha256("crm")],
+    ln: [sha256("test")],
+    ct: [sha256("rohtak")],
+    st: [sha256("haryana")],
+    zp: [sha256("124001")],
+    country: [sha256("in")],
+    external_id: [sha256("crm-test")],
+    fbp: `fb.1.${nowMs}.1234567890`,
+    fbc: `fb.1.${nowMs}.crmtestclick`,
+    client_user_agent:
+      ctx?.clientUserAgent ||
+      "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+  };
+  const ip = String(ctx?.clientIp || "").trim();
+  // Only send a public IP; private/loopback addresses can fail validation.
+  if (ip && !/^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::1|fc|fd|fe80)/i.test(ip)) {
+    userData.client_ip_address = ip;
+  }
   try {
     const r = await postPurchaseEvent(cfg, {
-      eventId: `crm-test-${Date.now()}`,
+      eventId: `crm-test-${nowMs}`,
       value: 1,
-      userData: { country: [sha256("in")] },
-      customData: { order_id: "crm-test", content_name: "CRM Test Purchase", num_items: 1 },
+      eventSourceUrl: "https://rohtakhospital.shop/",
+      userData,
+      customData: { order_id: "crm-test", content_name: "CRM Test Purchase", content_ids: ["crm-test"], content_type: "product", num_items: 1 },
     });
     if (!r.ok) return { ok: false, message: `Meta ne test Purchase reject kiya (${r.status}): ${r.message}` };
     return {

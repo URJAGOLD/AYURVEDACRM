@@ -49,7 +49,7 @@ export default function MetaCapiPage() {
         <h1 className="text-xl font-bold text-gray-900">Meta Conversions API</h1>
         <p className="text-sm text-gray-500">
           Order <b>Delivered / GPO Delivered</b> hone par Meta ko Purchase event jayega — dataset
-          &lsquo;Amrit Urja Website&rsquo; (sirf main ad account Amrit wellness se juda hai).
+          &lsquo;Rohtak Hospital Website&rsquo; (sirf main ad account Amrit wellness se juda hai).
         </p>
       </div>
 
@@ -101,7 +101,7 @@ export default function MetaCapiPage() {
 
       <div className="card p-5 text-sm text-gray-600 space-y-1">
         <h2 className="font-bold text-gray-900">Chalu kaise karein</h2>
-        <p>1. Meta Events Manager me &lsquo;Amrit Urja Website&rsquo; dataset kholo, Settings se Conversions API access token generate karo.</p>
+        <p>1. Meta Events Manager me &lsquo;Rohtak Hospital Website&rsquo; dataset kholo, Settings se Conversions API access token generate karo.</p>
         <p>2. Dataset ID aur token upar bhar ke Save karo, phir Test Purchase dabao.</p>
         <p>3. Test Events me Purchase &lsquo;Processed&rsquo; dikhe to Test Event Code hatao, enable tick karke dobara Save karo.</p>
       </div>
