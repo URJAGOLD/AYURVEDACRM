@@ -97,6 +97,13 @@ model Order {
   metaCapiStatus    String?
   metaCapiSentAt    DateTime?
   metaCapiError     String?
+  // Website order attribution (rohtakhospital.shop, 27 Dec 2026) for CAPI matching.
+  metaFbp           String?
+  metaFbc           String?
+  clientIp          String?
+  clientUserAgent   String?
+  landingUrl        String?
+  utmJson           String?
   isDeleted         Boolean   @default(false)
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt

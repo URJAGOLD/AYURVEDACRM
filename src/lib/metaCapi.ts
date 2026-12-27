@@ -101,7 +101,7 @@ function sha256(value: string): string {
 
 async function postPurchaseEvent(
   cfg: MetaCapiResolved,
-  event: { eventId: string; value: number; userData: Record<string, string[]>; customData: Record<string, unknown> },
+  event: { eventId: string; value: number; userData: Record<string, any>; customData: Record<string, unknown>; eventSourceUrl?: string },
 ): Promise<{ ok: boolean; status: number; message: string }> {
   const body: Record<string, unknown> = {
     data: [{
@@ -109,7 +109,7 @@ async function postPurchaseEvent(
       event_time: Math.floor(Date.now() / 1000),
       event_id: event.eventId,
       action_source: "website",
-      event_source_url: "https://amriturja.amritayurveda.shop/",
+      event_source_url: event.eventSourceUrl || "https://amriturja.amritayurveda.shop/",
       user_data: event.userData,
       custom_data: { currency: "INR", value: event.value, ...event.customData },
     }],
@@ -132,8 +132,13 @@ async function postPurchaseEvent(
   }
 }
 
-function buildUserData(order: any): Record<string, string[]> {
-  const userData: Record<string, string[]> = {};
+function buildUserData(order: any): Record<string, any> {
+  const userData: Record<string, any> = {};
+  // Website attribution captured at order time (unhashed, per Meta spec).
+  if (order.metaFbp) userData.fbp = String(order.metaFbp);
+  if (order.metaFbc) userData.fbc = String(order.metaFbc);
+  if (order.clientIp) userData.client_ip_address = String(order.clientIp);
+  if (order.clientUserAgent) userData.client_user_agent = String(order.clientUserAgent);
   const phone = String(order.contactNumber || "").replace(/\D/g, "").slice(-10);
   if (phone.length === 10) userData.ph = [sha256("91" + phone)];
   if (order.email) userData.em = [sha256(String(order.email))];
@@ -197,6 +202,7 @@ export async function maybeSendMetaPurchase(orderId: number): Promise<MetaCapiSe
       const r = await postPurchaseEvent(cfg, {
         eventId: `crm-order-${order.id}-delivered`,
         value,
+        eventSourceUrl: order.landingUrl || (order.source === "Website" ? "https://rohtakhospital.shop/" : undefined),
         userData: buildUserData(order),
         customData: {
           order_id: String(order.id),
