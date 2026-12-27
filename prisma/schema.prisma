@@ -416,3 +416,48 @@ model OrderItem {
   @@index([orderId])
   @@index([productId])
 }
+
+// Website visitor analytics + partial-lead capture (rohtakhospital.shop,
+// 27 Dec 2026). Additive only. Partial lead = form bhara lekin submit
+// nahi kiya; sessionId se upsert hota hai jaise-jaise customer type karta hai.
+model WebsiteVisit {
+  id        Int      @id @default(autoincrement())
+  sessionId String
+  event     String   @default("pageview") // pageview | form_start | form_fill | submit
+  pageUrl   String?
+  referrer  String?
+  utmJson   String?
+  clientIp  String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([sessionId])
+  @@index([event])
+  @@index([createdAt])
+}
+
+model WebsitePartialLead {
+  id          Int       @id @default(autoincrement())
+  sessionId   String    @unique
+  name        String?
+  mobile      String?
+  address     String?
+  pincode     String?
+  pack        Int?
+  amount      Float?
+  coupon      String?
+  utmJson     String?
+  metaFbp     String?
+  metaFbc     String?
+  landingUrl  String?
+  clientIp    String?
+  converted   Boolean   @default(false)
+  convertedAt DateTime?
+  orderId     Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([mobile])
+  @@index([converted])
+  @@index([createdAt])
+}
