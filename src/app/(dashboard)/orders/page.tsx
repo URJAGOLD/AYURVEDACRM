@@ -829,7 +829,7 @@ function OrdersInner() {
                     <div className="flex gap-1">
                       <a className="btn btn-ghost px-2 py-1 text-xs" href={"https://wa.me/91" + phone10} target="_blank" rel="noreferrer" title="WhatsApp">WA</a>
                       {can("orders.edit") && <button className="btn btn-ghost px-2 py-1 text-xs" onClick={() => router.push("/orders/" + o.id)}>Edit</button>}
-                      <a className="btn btn-ghost px-2 py-1 text-xs" href={"/crm/invoice/" + o.id} target="_blank" rel="noreferrer" title="Invoice">Inv</a>
+                      <a className="btn btn-ghost px-2 py-1 text-xs" href={"/invoice/" + o.id} target="_blank" rel="noreferrer" title="Invoice">Inv</a>
                       {(o.awbCode || ip) && <button className="btn btn-ghost px-2 py-1 text-xs" onClick={() => trackOne(o)} title="Tracking refresh">Track</button>}
                       {ip
                         ? <button className="btn btn-ghost px-2 py-1 text-xs" onClick={() => printLabels([oo])} title="India Post label print">📮 Label</button>

@@ -1,8 +1,8 @@
 "use client";
 import { useAuth } from "@/store/auth";
 
-// App is served under /crm (nginx subpath). Raw fetch() is NOT auto-prefixed by Next basePath.
-const BASE = "/crm";
+// App is served at root (crm.rohtakhospital.shop). No basePath prefix.
+const BASE = "";
 
 function authHeaders(): Record<string, string> {
   const t = useAuth.getState().token;

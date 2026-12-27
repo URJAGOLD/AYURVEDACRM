@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/apiClient";
 import { useAuth } from "@/store/auth";
 
-const WEBHOOK_URL = "https://ayurvedacrm.vercel.app/crm/api/india-post/webhook";
+const WEBHOOK_URL = "https://crm.rohtakhospital.shop/api/india-post/webhook";
 const STATUS_FILTERS = [
   "", "MANUAL_ALLOCATED", "MANUAL_BOOKED", "API_BOOKED", "API_FAILED", "CANCELLED",
   "Delivered", "Out for Delivery", "In Transit", "RTO", "GPO Done",

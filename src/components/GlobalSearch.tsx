@@ -19,7 +19,7 @@ interface SearchResult {
  * Typing shows top matches (order id, phone, AWB/barcode, customer).
  * Enter on an exact ID match or choosing a result opens the order detail;
  * plain Enter goes to the orders list filtered by the query.
- * (App basePath is /crm, so router paths below land on /crm/orders...)
+ * (App root par hai — crm.rohtakhospital.shop — router paths seedhe /orders...)
  */
 export default function GlobalSearch({ className = "" }: { className?: string }) {
   const router = useRouter();

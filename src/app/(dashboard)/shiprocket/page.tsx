@@ -8,7 +8,7 @@ type Account = {
   webhookToken: string | null; isActive: boolean; hasPassword: boolean;
   lastTestAt: string | null; lastTestOk: boolean | null; lastTestMessage: string | null; lastSyncAt: string | null;
 };
-const WEBHOOK_FULL = "https://prakritiherbs.in/crm/api/delivery/notify"; // Clean URL - no blocked keyword
+const WEBHOOK_FULL = "https://crm.rohtakhospital.shop/api/delivery/notify"; // Clean URL - no blocked keyword
 const WEBHOOK_TOKEN_HINT = "B&62i!hvbixXgbbdV40O5ChXNqF&N1u4"; // x-api-key header value
 const BLANK = { label: "", email: "", password: "", pickupLocation: "Primary", baseUrl: "", webhookToken: "" };
 function fmt(s: string | null) { if (!s) return "-"; return new Date(s).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }); }

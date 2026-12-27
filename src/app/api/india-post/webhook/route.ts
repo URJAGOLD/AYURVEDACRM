@@ -5,7 +5,7 @@ export const runtime = "nodejs";
 
 /**
  * India Post tracking webhook (public endpoint).
- * URL: https://ayurvedacrm.vercel.app/crm/api/india-post/webhook
+ * URL: https://crm.rohtakhospital.shop/api/india-post/webhook
  *
  * Auth: when INDIA_POST_WEBHOOK_SECRET is set in env, the caller must send
  * it as header "x-webhook-secret" or query "?secret=". The secret value is

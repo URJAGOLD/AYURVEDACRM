@@ -196,5 +196,5 @@ export async function POST(req: NextRequest) {
 export async function GET(req: NextRequest) {
   const token = req.headers.get("x-api-key");
   const ok = !process.env.SHIPROCKET_WEBHOOK_TOKEN || token === process.env.SHIPROCKET_WEBHOOK_TOKEN;
-  return NextResponse.json({ status: ok ? "ok" : "unauthorized", endpoint: "prakritiherbs.in/crm/api/shiprocket/webhook", ts: new Date().toISOString() }, { status: ok ? 200 : 401 });
+  return NextResponse.json({ status: ok ? "ok" : "unauthorized", endpoint: "crm.rohtakhospital.shop/api/shiprocket/webhook", ts: new Date().toISOString() }, { status: ok ? 200 : 401 });
 }
