@@ -94,19 +94,23 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     data.dealerAssignDate = b.dealerId ? new Date() : null;
   }
   // GPO Done LOCK (server-side): Agent/Dealer/Viewer cannot change status,
-  // amount, address or any other field on a GPO Done order — only append a
-  // remark. SUPER_ADMIN / MANAGER / ZM (role or this order's zmId) may edit
-  // and unlock (change status away from GPO Done).
+  // amount, address or any other field on a GPO Done order. SUPER_ADMIN /
+  // MANAGER / ZM (role or this order's zmId) may edit and unlock (change
+  // status away from GPO Done).
+  // Remark rule (Ravi 27 Dec): on a GPO Done order, remark add/change is
+  // allowed ONLY for Super Admin / Admin (MANAGER) — everyone else gets 403,
+  // including via this update path.
   const isManagerRole = ["SUPER_ADMIN", "MANAGER", "ZM", "ZONE_MANAGER"].includes(g.user.role) || (current as any).zmId === g.user.id;
+  const canRemarkOnGpo = ["SUPER_ADMIN", "MANAGER"].includes(g.user.role);
+  if ((current as any).orderStatus === "GPO Done" && !canRemarkOnGpo && "remark" in data &&
+      String(data.remark ?? "") !== String((current as any).remark ?? ""))
+    return bad("GPO Done order par remark sirf Super Admin / Admin / Manager badal sakte hain.", 403);
   if ((current as any).orderStatus === "GPO Done" && !isManagerRole) {
     const norm = (v: any) => v == null ? "" : v instanceof Date ? v.toISOString().slice(0, 10) : String(v);
     const changed = Object.keys(data).filter((k) =>
       !["agentAssignDate", "dealerAssignDate"].includes(k) && norm((current as any)[k]) !== norm(data[k]));
-    const blocked = changed.filter((k) => k !== "remark");
-    if (blocked.length) return bad("GPO Done order lock hai — status/amount/address change nahi hoga. Manager/ZM/Super Admin unlock kar sakte hain. Sirf remark jod sakte hain.", 403);
+    if (changed.length) return bad("GPO Done order lock hai — status/amount/address/remark change nahi hoga. Manager/ZM/Super Admin unlock kar sakte hain, remark sirf Super Admin / Admin / Manager badal sakte hain.", 403);
     delete data.agentAssignDate; delete data.dealerAssignDate;
-    if ("remark" in data && data.remark && (current as any).remark && !String(data.remark).startsWith(String((current as any).remark)))
-      data.remark = (current as any).remark + "\n" + data.remark; // append-only, never overwrite
   }
   // Snapshot before-state for rollback support
   const before: Record<string, any> = {};
@@ -217,8 +221,8 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   return ok({ order: updated });
 }
 
-// Append-only actions from the order detail page. Remark adding stays
-// allowed even on a GPO Done (locked) order; it never overwrites.
+// Append-only actions from the order detail page. Remark never overwrites;
+// on a GPO Done order only Super Admin / Admin (MANAGER) may add a remark.
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const g = requirePermission(req, "orders.edit");
   if (g instanceof Response) return g;
@@ -229,6 +233,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const b = await req.json().catch(() => ({}));
   const cur: any = current;
   if (b.action === "add-remark") {
+    if (cur.orderStatus === "GPO Done" && !["SUPER_ADMIN", "MANAGER"].includes(g.user.role))
+      return bad("GPO Done order par remark sirf Super Admin / Admin / Manager badal sakte hain.", 403);
     const text = String(b.text || "").trim().slice(0, 2000);
     if (!text) return bad("Remark khali hai");
     const ist = new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true });

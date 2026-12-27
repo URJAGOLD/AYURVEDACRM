@@ -66,6 +66,13 @@ export function OrderForm({ orderId }: { orderId?: string }) {
   // GPO Done lock: only SUPER_ADMIN / MANAGER / ZM (role or this order's zmId) can edit/unlock.
   const canUnlock = !!user && (["SUPER_ADMIN", "MANAGER", "ZM", "ZONE_MANAGER"].includes((user as any).role) || (!!order && order.zmId != null && order.zmId === (user as any).id));
   const locked = isEdit && order?.orderStatus === "GPO Done" && !canUnlock;
+  // Remark rule (Ravi 27 Dec): normal order par remark panel Follow-up Date ke
+  // just neeche; GPO Done order par remark sirf Super Admin / Admin (MANAGER)
+  // badal sakte hain aur tab panel upar aata hai. Agent ke liye read-only.
+  const isGpoDone = isEdit && order?.orderStatus === "GPO Done";
+  const canRemarkOnGpo = !!user && ["SUPER_ADMIN", "MANAGER"].includes((user as any).role);
+  const remarkAtTop = isGpoDone && canRemarkOnGpo;
+  const remarkReadOnly = isGpoDone && !canRemarkOnGpo;
   const srMissing = useMemo(() => { const m: string[] = []; if (!String(form.customerName||"").trim()) m.push("Customer Name"); if (String(form.contactNumber||"").replace(/\D/g,"").length !== 10) m.push("Mobile (10 digits)"); if (String(form.pincode||"").replace(/\D/g,"").length !== 6) m.push("Pincode (6 digits)"); if (!String(form.city||"").trim()) m.push("City"); if (!form.stateId) m.push("State"); return m; }, [form.customerName, form.contactNumber, form.pincode, form.city, form.stateId]);
 
   useEffect(() => {
@@ -366,7 +373,7 @@ export function OrderForm({ orderId }: { orderId?: string }) {
   const fuLabel = FU_LABEL[form.orderStatus] || "Next Follow-up Date";
 
   async function save() {
-    if (locked) { setErr("GPO Done order lock hai — sirf remark jod sakte hain."); return; }
+    if (locked) { setErr("GPO Done order lock hai — remark bhi sirf Super Admin / Admin / Manager badal sakte hain."); return; }
     setErr(""); setSaving(true);
     // Follow-up date validation
     if (needsFollowUp && !isOptional && !form.followUpDate) { setErr(fuLabel + " is required for " + form.orderStatus + " status."); setSaving(false); return; }
@@ -397,6 +404,20 @@ export function OrderForm({ orderId }: { orderId?: string }) {
     try { await api.del("/api/orders/" + orderId); router.push("/orders"); } catch (e: any) { setErr(e.message); }
   }
 
+  const remarkPanel = (
+        <div className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
+          <div className="text-base font-bold text-emerald-800 mb-1">नया रिमार्क जोड़ें</div>
+          {form.remark ? <div className="mb-2 whitespace-pre-wrap rounded-lg bg-white/80 border border-emerald-100 px-3 py-2 text-sm text-gray-700 max-h-32 overflow-auto">{form.remark}</div>
+            : <p className="mb-2 text-sm text-gray-500">Abhi koi remark nahi hai.</p>}
+          <textarea className="input !px-4 !py-3 !text-base w-full" rows={2} value={newRemark} onChange={(e) => setNewRemark(e.target.value)} placeholder="ग्राहक ने क्या कहा, यहाँ लिखें" />
+          <div className="mt-2 flex items-center gap-3 flex-wrap">
+            <button type="button" disabled={remarkBusy || !newRemark.trim()} onClick={addRemark} className="rounded-lg px-5 py-2.5 text-base font-semibold text-white shadow-sm hover:brightness-110 transition disabled:opacity-50" style={{background:"linear-gradient(135deg,#10b981,#059669)"}}>{remarkBusy ? "Jud raha hai..." : "रिमार्क जोड़ें"}</button>
+            <span className="text-xs text-emerald-700">Purana remark delete/overwrite nahi hoga — naya remark aapke naam aur time ke saath neeche jud jayega.</span>
+            {remarkMsg && <span className="text-xs font-semibold text-emerald-800">{remarkMsg}</span>}
+          </div>
+        </div>
+  );
+
   return (
     <div className="w-full p-3 sm:p-4 xl:p-5">
       <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
@@ -423,22 +444,11 @@ export function OrderForm({ orderId }: { orderId?: string }) {
       {isEdit && order?.orderStatus === "GPO Done" && (
         <div className="mb-3 rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-amber-900">
           <b>🔒 GPO Done — order lock hai.</b> Status / amount / address change nahi hoga. Manager / ZM / Super Admin unlock kar sakte hain.
-          {locked ? " Aap sirf naya remark jod sakte hain." : " Aapke paas unlock ka adhikar hai — status badal kar lock khol sakte hain."}
+          {canRemarkOnGpo ? " Remark aap upar wale panel se badal sakte hain." : " Remark bhi sirf Super Admin / Admin / Manager badal sakte hain."}
+          {!locked && " Aapke paas unlock ka adhikar hai — status badal kar lock khol sakte hain."}
         </div>
       )}
-      {isEdit && (
-        <div className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
-          <div className="text-base font-bold text-emerald-800 mb-1">नया रिमार्क जोड़ें</div>
-          {form.remark ? <div className="mb-2 whitespace-pre-wrap rounded-lg bg-white/80 border border-emerald-100 px-3 py-2 text-sm text-gray-700 max-h-32 overflow-auto">{form.remark}</div>
-            : <p className="mb-2 text-sm text-gray-500">Abhi koi remark nahi hai.</p>}
-          <textarea className="input !px-4 !py-3 !text-base w-full" rows={2} value={newRemark} onChange={(e) => setNewRemark(e.target.value)} placeholder="ग्राहक ने क्या कहा, यहाँ लिखें" />
-          <div className="mt-2 flex items-center gap-3 flex-wrap">
-            <button type="button" disabled={remarkBusy || !newRemark.trim()} onClick={addRemark} className="rounded-lg px-5 py-2.5 text-base font-semibold text-white shadow-sm hover:brightness-110 transition disabled:opacity-50" style={{background:"linear-gradient(135deg,#10b981,#059669)"}}>{remarkBusy ? "Jud raha hai..." : "रिमार्क जोड़ें"}</button>
-            <span className="text-xs text-emerald-700">Purana remark delete/overwrite nahi hoga — naya remark aapke naam aur time ke saath neeche jud jayega.</span>
-            {remarkMsg && <span className="text-xs font-semibold text-emerald-800">{remarkMsg}</span>}
-          </div>
-        </div>
-      )}
+      {remarkAtTop && remarkPanel}
       {tags.length > 0 && (
         <div className="mb-4 flex flex-wrap gap-1 items-center">
           <span className="text-sm text-gray-500 mr-1">Sources:</span>
@@ -527,6 +537,18 @@ export function OrderForm({ orderId }: { orderId?: string }) {
                     <button type="button" className="text-xs text-red-500 hover:underline" onClick={() => set("followUpDate", "")}>Clear</button>
                   </div>
                 )}
+              </div>
+            )}
+            {isEdit && !remarkAtTop && (
+              <div className="md:col-span-2 lg:col-span-3">
+                {remarkReadOnly ? (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
+                    <div className="text-base font-bold text-emerald-800 mb-1">रिमार्क</div>
+                    {form.remark ? <div className="mb-2 whitespace-pre-wrap rounded-lg bg-white/80 border border-emerald-100 px-3 py-2 text-sm text-gray-700 max-h-32 overflow-auto">{form.remark}</div>
+                      : <p className="mb-2 text-sm text-gray-500">Abhi koi remark nahi hai.</p>}
+                    <p className="text-xs font-semibold text-amber-700">🔒 GPO Done order par remark sirf Super Admin / Admin / Manager badal sakte hain.</p>
+                  </div>
+                ) : remarkPanel}
               </div>
             )}
             {!isEdit && <div className="md:col-span-2 lg:col-span-3"><F label="Remark"><textarea className="input !px-4 !py-2.5 !text-base" rows={1} value={form.remark} onChange={(e) => set("remark", e.target.value)} /></F></div>}
