@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { lookupBundledPincode } from "@/lib/pincodeData";
 import { buildOrderCode } from "@/lib/excel";
 import { normalizePhone } from "@/lib/smartImport";
+import { sendMetaLead } from "@/lib/metaCapi";
 
 export const runtime = "nodejs";
 
@@ -182,5 +183,14 @@ export async function POST(req: NextRequest) {
   await prisma.orderHistory.create({
     data: { orderId: order.id, status: "New", remark: "Website se order aaya (rohtakhospital.shop)", addedByName: "Website" },
   });
+  // Server-side Meta Lead (CAPI) — browser Lead alone did not reach Events
+  // Manager (28 Dec 2026). Same event_id as browser Lead for dedupe.
+  // Failure must never fail the order response.
+  try {
+    const lead = await sendMetaLead(order.id);
+    if (!lead.ok) console.error("[website-order] Meta Lead CAPI fail:", lead.message);
+  } catch (e) {
+    console.error("[website-order] Meta Lead CAPI error:", e);
+  }
   return json(req, { ok: true, orderId: order.id, orderCode: order.orderCode, amount }, 201);
 }

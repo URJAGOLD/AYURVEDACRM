@@ -99,13 +99,14 @@ function sha256(value: string): string {
   return crypto.createHash("sha256").update(value.trim().toLowerCase()).digest("hex");
 }
 
-async function postPurchaseEvent(
+async function postCapiEvent(
   cfg: MetaCapiResolved,
+  eventName: string,
   event: { eventId: string; value: number; userData: Record<string, any>; customData: Record<string, unknown>; eventSourceUrl?: string },
 ): Promise<{ ok: boolean; status: number; message: string }> {
   const body: Record<string, unknown> = {
     data: [{
-      event_name: "Purchase",
+      event_name: eventName,
       event_time: Math.floor(Date.now() / 1000),
       event_id: event.eventId,
       action_source: "website",
@@ -219,7 +220,7 @@ export async function maybeSendMetaPurchase(orderId: number): Promise<MetaCapiSe
 
     const value = Number(order.totalAmount ?? (Number(order.price || 0) * Number(order.quantity || 1))) || 0;
     try {
-      const r = await postPurchaseEvent(cfg, {
+      const r = await postCapiEvent(cfg, "Purchase", {
         eventId: `crm-order-${order.id}-delivered`,
         value,
         eventSourceUrl: order.landingUrl || (order.source === "Website" ? "https://rohtakhospital.shop/" : undefined),
@@ -284,7 +285,7 @@ export async function sendMetaTestPurchase(
     userData.client_ip_address = ip;
   }
   try {
-    const r = await postPurchaseEvent(cfg, {
+    const r = await postCapiEvent(cfg, "Purchase", {
       eventId: `crm-test-${nowMs}`,
       value: 1,
       eventSourceUrl: "https://rohtakhospital.shop/",
@@ -300,5 +301,45 @@ export async function sendMetaTestPurchase(
     };
   } catch (e: any) {
     return { ok: false, message: "Test Purchase fail: " + String(e?.message || e).slice(0, 300) };
+  }
+}
+
+/**
+ * Server-side Lead for a fresh website order (28 Dec 2026): browser pixel
+ * Lead did not reach Events Manager for the first real order, so the CRM
+ * now sends Lead via CAPI at order creation. Browser Lead uses the same
+ * event_id (crm-order-{id}-lead) so Meta dedupes the pair. Never throws;
+ * does not touch metaCapiStatus/metaCapiSentAt (those track Purchase).
+ */
+export async function sendMetaLead(orderId: number): Promise<{ ok: boolean; message: string }> {
+  try {
+    const cfg = await resolveMetaCapi();
+    if (!cfg.enabled) return { ok: false, message: "Meta CAPI disabled" };
+    if (!cfg.pixelId || !cfg.accessToken) return { ok: false, message: "Pixel ID / Access Token set nahi hai" };
+    const order: any = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: { state: { select: { name: true } } },
+    });
+    if (!order) return { ok: false, message: "Order nahi mila" };
+    const userData = buildUserData(order);
+    if (!hasSufficientUserData(userData)) return { ok: false, message: "Customer info kam hai — Lead nahi bheja" };
+    const value = Number(order.totalAmount ?? 0) || 0;
+    const r = await postCapiEvent(cfg, "Lead", {
+      eventId: `crm-order-${order.id}-lead`,
+      value,
+      eventSourceUrl: order.landingUrl || "https://rohtakhospital.shop/",
+      userData,
+      customData: {
+        order_id: String(order.id),
+        content_name: order.productName || "Sutra Gold+",
+        content_ids: ["sutra-gold-plus"],
+        content_type: "product",
+        num_items: Number(order.quantity || 1),
+      },
+    });
+    if (!r.ok) return { ok: false, message: `Meta CAPI Lead ${r.status}: ${r.message}` };
+    return { ok: true, message: "Lead CAPI gaya" };
+  } catch (e: any) {
+    return { ok: false, message: String(e?.message || e).slice(0, 500) };
   }
 }
