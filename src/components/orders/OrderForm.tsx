@@ -28,7 +28,7 @@ export function OrderForm({ orderId }: { orderId?: string }) {
   const [form, setForm] = useState<any>({
     customerName: "", contactNumber: "", altMobile: "", email: "", productName: "Max X7", quantity: 1, price: 999,
     totalAmount: "", onlinePaid: 0, paymentMode: "COD", address: "", city: "", pincode: "", stateId: "", districtId: "",
-    source: "Calling", paymentStatus: "Pending", orderStatus: "New", remark: "", leadOwnerId: "", followUpDate: "", dealerId: "", packageWeight: 500, subPostOffice: "",
+    source: "Calling", paymentStatus: "Pending", orderStatus: "New", remark: "", leadOwnerId: "", followUpDate: "", dealerId: "", packageWeight: 500, subPostOffice: "", branchPostOffice: "",
   });
   const [statuses, setStatuses] = useState<string[]>([]);
   const [sources, setSources] = useState<{ id: number; name: string }[]>([]);
@@ -54,7 +54,10 @@ export function OrderForm({ orderId }: { orderId?: string }) {
   const [srBusy, setSrBusy] = useState(false);
   const [srMsg, setSrMsg] = useState("");
   const [bookResult, setBookResult] = useState<any>(null);
-  const [offices, setOffices] = useState<{ place: string; district: string; state: string }[]>([]);
+  const [offices, setOffices] = useState<{ place: string; district: string; state: string; type?: string; delivery?: boolean }[]>([]);
+  const [subOffices, setSubOffices] = useState<{ place: string; district: string; state: string }[]>([]);
+  const [branchOffices, setBranchOffices] = useState<{ place: string; district: string; state: string }[]>([]);
+  const [mainOffice, setMainOffice] = useState<{ place: string; district: string; state: string } | null>(null);
   const [newRemark, setNewRemark] = useState(""); const [remarkBusy, setRemarkBusy] = useState(false); const [remarkMsg, setRemarkMsg] = useState("");
   // Product Inventory packet picker ("Packet mein kya-kya gaya?")
   const [products, setProducts] = useState<any[]>([]);
@@ -92,7 +95,7 @@ export function OrderForm({ orderId }: { orderId?: string }) {
         totalAmount: o.totalAmount != null ? Number(o.totalAmount) : "", onlinePaid: Number(o.onlinePaid) || 0, paymentMode: o.paymentMode || "COD",
         address: o.address, city: o.city, stateId: o.stateId ?? "", districtId: o.districtId ?? "",
         pincode: o.pincode, source: o.source, paymentStatus: o.paymentStatus, orderStatus: o.orderStatus, remark: o.remark ?? "",
-        leadOwnerId: o.leadOwnerId ?? "", followUpDate: o.followUpDate ? new Date(o.followUpDate).toISOString().slice(0,10) : "", dealerId: o.dealerId ?? "", packageWeight: o.packageWeight ?? 500, subPostOffice: o.subPostOffice ?? "",
+        leadOwnerId: o.leadOwnerId ?? "", followUpDate: o.followUpDate ? new Date(o.followUpDate).toISOString().slice(0,10) : "", dealerId: o.dealerId ?? "", packageWeight: o.packageWeight ?? 500, subPostOffice: o.subPostOffice ?? "", branchPostOffice: o.branchPostOffice ?? "",
       });
       setItems((o.items && o.items.length)
         ? o.items.map((i: any) => ({ productId: i.productId ?? null, name: i.name, qty: i.qty, weightGrams: i.weightGrams || 0, price: Number(i.price) || 0 }))
@@ -232,9 +235,41 @@ export function OrderForm({ orderId }: { orderId?: string }) {
     return Array.from(set2);
   }, [form.source, srcDynamic, sources]);
 
-  // autofill=true (user typed the pin): fill city=district (NOT the post-office
-  // place like "Ajmer Road S.O"), state + district selects. autofill=false
-  // (edit-load): only show the pin info, never overwrite saved values.
+  // City/State/District follow an office (main SO, or the selected BO).
+  // city = district (the post-office place like "Ajmer Road S.O" is not a city).
+  async function applyOfficeGeo(office: { district?: string; state?: string } | null, req: number) {
+    if (!office) return false;
+    if (office.district) setForm((f: any) => ({ ...f, city: office.district }));
+    // States list may not have loaded yet (fast typing / slow network): fetch it.
+    let stateList = states;
+    if (!stateList.length) {
+      const r = await api.get("/api/masters/states").catch(() => ({ states: [] }));
+      if (req !== pinReqRef.current) return false;
+      stateList = r.states || [];
+      if (stateList.length) setStates(stateList);
+    }
+    const st = stateList.find((s) => s.name.toLowerCase() === String(office.state || "").toLowerCase());
+    if (!st) return false;
+    set("stateId", String(st.id));
+    if (office.district) {
+      const dr = await api.get("/api/masters/states/" + st.id + "/districts").catch(() => ({ districts: [] }));
+      if (req !== pinReqRef.current) return false;
+      const list = dr.districts || [];
+      setDistricts(list);
+      const dist = list.find((x: any) => String(x.name).toLowerCase() === String(office.district).toLowerCase());
+      // districtText drives save() district resolution — keep it in sync.
+      setDistrictText(dist ? dist.name : office.district);
+      set("districtId", dist ? String(dist.id) : "");
+    }
+    return true;
+  }
+
+  // autofill=true (user typed the pin): Sub Post Office = main delivery
+  // SO/HO (never a BO), Branch list reset to "- koi nahi -", city/state/
+  // district follow the SO. autofill=false (edit-load): only fill the
+  // dropdowns + hint, never overwrite saved city/state/district; an old
+  // order whose saved "Sub Post Office" is actually a BO (pre-fix data,
+  // e.g. Bisowa BO) is shown correctly: BO moves to Branch, SO auto-fills.
   async function lookupPincode(pin: string, autofill: boolean) {
     const req = ++pinReqRef.current;
     setPinMsg({ text: "Pincode check ho raha hai...", kind: "loading" });
@@ -242,47 +277,47 @@ export function OrderForm({ orderId }: { orderId?: string }) {
       const d = await api.get("/api/pincode/" + pin);
       if (req !== pinReqRef.current) return; // a newer lookup superseded this one
       setOffices(d.offices || []);
+      setSubOffices(d.subOffices || []);
+      setBranchOffices(d.branchOffices || []);
       if (!d.found) {
+        setMainOffice(null);
         setPinMsg({ text: "Pincode " + pin + " directory me nahi mila — city/state manually bharein.", kind: "warn" });
         return;
       }
-      const info = [d.place, d.district, d.state].filter(Boolean).join(", ");
-      // Sub Post Office: dataset has one office per pin, no delivery flag — list plainly.
-      if ((d.offices || []).length === 1) setForm((f: any) => ({ ...f, subPostOffice: f.subPostOffice && !autofill ? f.subPostOffice : d.offices[0].place }));
+      const main = (d.offices || []).find((o: any) => o.place === d.subPostOffice)
+        || { place: d.subPostOffice || d.place || "", district: d.district || "", state: d.state || "" };
+      setMainOffice(main.place ? main : null);
+      const info = [main.place, d.district, d.state].filter(Boolean).join(", ");
       if (!autofill) {
-        setPinMsg({ text: "Pincode: " + info, kind: "ok" });
+        setForm((f: any) => {
+          const savedSub = String(f.subPostOffice || "");
+          const savedIsBranch = (d.branchOffices || []).some((o: any) => o.place === savedSub);
+          if (savedIsBranch && !f.branchPostOffice)
+            return { ...f, branchPostOffice: savedSub, subPostOffice: d.subPostOffice || "" };
+          return { ...f, subPostOffice: savedSub || d.subPostOffice || "" };
+        });
+        setPinMsg({ text: "Auto: " + info, kind: "ok" });
         return;
       }
-      setForm((f: any) => ({ ...f, city: d.city || d.district || f.city }));
-      // States list may not have loaded yet (fast typing / slow network): fetch it.
-      let stateList = states;
-      if (!stateList.length) {
-        const r = await api.get("/api/masters/states").catch(() => ({ states: [] }));
-        if (req !== pinReqRef.current) return;
-        stateList = r.states || [];
-        if (stateList.length) setStates(stateList);
-      }
-      const st = stateList.find((s) => s.name.toLowerCase() === String(d.state || "").toLowerCase());
-      if (st) {
-        set("stateId", String(st.id));
-        if (d.district) {
-          const dr = await api.get("/api/masters/states/" + st.id + "/districts").catch(() => ({ districts: [] }));
-          if (req !== pinReqRef.current) return;
-          const list = dr.districts || [];
-          setDistricts(list);
-          const dist = list.find((x: any) => String(x.name).toLowerCase() === String(d.district).toLowerCase());
-          // districtText drives save() district resolution — keep it in sync.
-          setDistrictText(dist ? dist.name : d.district);
-          set("districtId", dist ? String(dist.id) : "");
-        }
-        setPinMsg({ text: "Auto-fill: " + info, kind: "ok" });
-      } else {
-        setPinMsg({ text: "Pincode: " + info + " — state list me match nahi hua, state manually select karein.", kind: "warn" });
-      }
+      setForm((f: any) => ({ ...f, subPostOffice: d.subPostOffice || "", branchPostOffice: "" }));
+      const geoOk = await applyOfficeGeo(main, req);
+      if (req !== pinReqRef.current) return;
+      setPinMsg(geoOk
+        ? { text: "Auto: " + info, kind: "ok" }
+        : { text: "Auto: " + info + " — state list me match nahi hua, state manually select karein.", kind: "warn" });
     } catch (e: any) {
       if (req !== pinReqRef.current) return;
       setPinMsg({ text: "Pincode check fail ho gaya" + (e?.message ? " (" + e.message + ")" : "") + " — city/state manually bharein.", kind: "error" });
     }
+  }
+
+  // Branch select: city/district/state follow the BO; "- koi nahi -" -> SO.
+  async function onBranchPostOffice(place: string) {
+    set("branchPostOffice", place);
+    const office = place
+      ? branchOffices.find((o) => o.place === place) || offices.find((o) => o.place === place)
+      : mainOffice;
+    if (office) await applyOfficeGeo(office, pinReqRef.current);
   }
 
   function onPincode(v: string) {
@@ -290,7 +325,7 @@ export function OrderForm({ orderId }: { orderId?: string }) {
     const pin = v.replace(/\D/g, "");
     if (pin.length === 6) lookupPincode(pin, true);
     else if (pin.length > 6) setPinMsg({ text: "Pincode 6 digit ka hona chahiye.", kind: "warn" });
-    else { pinReqRef.current++; setPinMsg(null); setOffices([]); }
+    else { pinReqRef.current++; setPinMsg(null); setOffices([]); setSubOffices([]); setBranchOffices([]); setMainOffice(null); }
   }
 
   function copyDetails() {
@@ -306,6 +341,7 @@ export function OrderForm({ orderId }: { orderId?: string }) {
     lines.push("Quantity: " + qty);
     if (form.packageWeight) lines.push("Weight: " + form.packageWeight + " g");
     if (form.subPostOffice) lines.push("Sub Post Office: " + form.subPostOffice);
+    if (form.branchPostOffice) lines.push("Branch Post Office: " + form.branchPostOffice);
     lines.push("Total Amount: " + R + total);
     lines.push("Online Paid: " + R + (Number(form.onlinePaid) || 0));
     lines.push("COD Payable: " + R + balance);
@@ -337,7 +373,7 @@ export function OrderForm({ orderId }: { orderId?: string }) {
     const esc = (v: any) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
     const w = window.open("", "_blank", "width=520,height=640");
     if (!w) { setIpMsg("Label window open nahi hua — browser popup allow karein"); return; }
-    w.document.write("<html><head><title>India Post Label " + esc(bk.barcode) + "</title><style>body{font-family:Arial;margin:16px}.l{border:2px solid #000;padding:16px;max-width:460px;margin:auto}h2{margin:0}.bc{font-family:monospace;font-size:26px;font-weight:bold;letter-spacing:3px;text-align:center;padding:14px;border:1px dashed #000;margin:12px 0}@media print{button{display:none}}</style></head><body><div class=l><h2>INDIA POST — " + esc(bk.service || "Speed Post") + "</h2><div class=bc>" + esc(bk.barcode) + "</div><p><b>TO:</b> " + esc(form.customerName) + "<br>" + esc(form.address) + "<br>" + esc([form.city, districtName, stateName].filter(Boolean).join(", ")) + " - " + esc(form.pincode) + "<br>Mobile: " + esc(form.contactNumber) + (form.subPostOffice ? "<br>Sub Post Office: " + esc(form.subPostOffice) : "") + "</p><p>Order: <b>" + esc(order?.orderCode) + "</b> · Weight: <b>" + esc(bk.weightGrams || form.packageWeight || 500) + " g</b></p><p style='font-size:20px;font-weight:bold;text-align:center;border:2px solid #000;padding:8px'>" + (Number(bk.codAmount) > 0 ? "COD: Rs " + esc(bk.codAmount) : "PREPAID / NO COD") + "</p><button onclick='window.print()'>Print Label</button></div></body></html>");
+    w.document.write("<html><head><title>India Post Label " + esc(bk.barcode) + "</title><style>body{font-family:Arial;margin:16px}.l{border:2px solid #000;padding:16px;max-width:460px;margin:auto}h2{margin:0}.bc{font-family:monospace;font-size:26px;font-weight:bold;letter-spacing:3px;text-align:center;padding:14px;border:1px dashed #000;margin:12px 0}@media print{button{display:none}}</style></head><body><div class=l><h2>INDIA POST — " + esc(bk.service || "Speed Post") + "</h2><div class=bc>" + esc(bk.barcode) + "</div><p><b>TO:</b> " + esc(form.customerName) + "<br>" + esc(form.address) + "<br>" + esc([form.city, districtName, stateName].filter(Boolean).join(", ")) + " - " + esc(form.pincode) + "<br>Mobile: " + esc(form.contactNumber) + (form.subPostOffice ? "<br>Sub Post Office: " + esc(form.subPostOffice) : "") + (form.branchPostOffice ? "<br>Branch Post Office: " + esc(form.branchPostOffice) : "") + "</p><p>Order: <b>" + esc(order?.orderCode) + "</b> · Weight: <b>" + esc(bk.weightGrams || form.packageWeight || 500) + " g</b></p><p style='font-size:20px;font-weight:bold;text-align:center;border:2px solid #000;padding:8px'>" + (Number(bk.codAmount) > 0 ? "COD: Rs " + esc(bk.codAmount) : "PREPAID / NO COD") + "</p><button onclick='window.print()'>Print Label</button></div></body></html>");
     w.document.close(); w.focus();
     try { await api.post("/api/orders/" + orderId, { action: "label-print" }); await reloadOrder(); } catch {}
   }
@@ -515,9 +551,14 @@ export function OrderForm({ orderId }: { orderId?: string }) {
               {pinMsg && <p className={"text-xs mt-1 " + (pinMsg.kind === "ok" ? "text-emerald-600" : pinMsg.kind === "loading" ? "text-gray-500" : pinMsg.kind === "warn" ? "text-amber-600" : "text-red-600")}>{pinMsg.text}</p>}
             </div>
             <F label="Sub Post Office"><select className="input !px-4 !py-3 !text-base" value={form.subPostOffice} onChange={(e) => set("subPostOffice", e.target.value)}>
-              <option value="">{offices.length ? "Select karein" : "Pincode bharein"}</option>
-              {form.subPostOffice && !offices.some((o) => o.place === form.subPostOffice) && <option value={form.subPostOffice}>{form.subPostOffice}</option>}
-              {offices.map((o) => <option key={o.place} value={o.place}>{o.place}</option>)}
+              <option value="">{subOffices.length ? "Select karein" : "Pincode bharein"}</option>
+              {form.subPostOffice && !subOffices.some((o) => o.place === form.subPostOffice) && <option value={form.subPostOffice}>{form.subPostOffice}</option>}
+              {subOffices.map((o) => <option key={o.place} value={o.place}>{o.place}</option>)}
+            </select></F>
+            <F label="Branch Post Office (optional)"><select className="input !px-4 !py-3 !text-base" value={form.branchPostOffice} onChange={(e) => onBranchPostOffice(e.target.value)}>
+              <option value="">- koi nahi -</option>
+              {form.branchPostOffice && !branchOffices.some((o) => o.place === form.branchPostOffice) && <option value={form.branchPostOffice}>{form.branchPostOffice}</option>}
+              {branchOffices.map((o) => <option key={o.place} value={o.place}>{o.place}</option>)}
             </select></F>
             <F label="City"><input className="input !px-4 !py-3 !text-base" value={form.city} onChange={(e) => set("city", e.target.value)} /></F>
             <F label="State"><select className="input !px-4 !py-3 !text-base" value={form.stateId} onChange={(e) => { set("stateId", e.target.value); set("districtId", ""); setDistrictText(""); }}><option value="">-</option>{states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></F>
@@ -637,7 +678,7 @@ export function OrderForm({ orderId }: { orderId?: string }) {
                 {row("Booked", fmtIST(bk.createdAt))}
                 {bk.currentLocation && <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2"><div className="text-[11px] font-bold tracking-wide text-amber-700">ABHI YAHAN HAI</div><div className="font-semibold text-amber-900">{bk.currentLocation}</div></div>}
                 {bk.lastTrackingAt && row("Last Update", fmtIST(bk.lastTrackingAt))}
-                {row("Delivery Office", form.subPostOffice || offices[0]?.place || "")}
+                {row("Delivery Office", form.branchPostOffice || form.subPostOffice || mainOffice?.place || "")}
                 {row("Label Print", labelRow ? ("Print hua · " + fmtIST(labelRow.createdAt) + (labelRow.addedBy?.name || labelRow.addedByName ? " · " + (labelRow.addedBy?.name || labelRow.addedByName) : "")) : "Abhi print nahi hua")}
                 <div className="flex flex-wrap gap-2 pt-1">
                   {(user?.role === "SUPER_ADMIN" || user?.role === "MANAGER") && <a href="/india-post" className="rounded-lg bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-200">Edit</a>}
@@ -794,7 +835,7 @@ export function OrderForm({ orderId }: { orderId?: string }) {
     </div>
   );
 }
-const FIELD_ACCENT: Record<string, string> = {"Customer Name":"#22c55e","Alternate Mobile (optional)":"#06b6d4","Email (optional)":"#8b5cf6","Product":"#f97316","Quantity":"#f97316","Address":"#14b8a6","City":"#0ea5e9","State":"#1d4ed8","District":"#7c3aed","Source":"#22c55e","Status":"#f97316","Remark":"#64748b","Unit Price (Rs)":"#16a34a","Total Amount (Rs)":"#16a34a","Online Payment Received (Rs)":"#2563eb","Payment Mode":"#16a34a","Payment Status":"#16a34a","Lead Owner (assign / change)":"#8b5cf6","Weight (gram)":"#f97316","Sub Post Office":"#b45309"};
+const FIELD_ACCENT: Record<string, string> = {"Customer Name":"#22c55e","Alternate Mobile (optional)":"#06b6d4","Email (optional)":"#8b5cf6","Product":"#f97316","Quantity":"#f97316","Address":"#14b8a6","City":"#0ea5e9","State":"#1d4ed8","District":"#7c3aed","Source":"#22c55e","Status":"#f97316","Remark":"#64748b","Unit Price (Rs)":"#16a34a","Total Amount (Rs)":"#16a34a","Online Payment Received (Rs)":"#2563eb","Payment Mode":"#16a34a","Payment Status":"#16a34a","Lead Owner (assign / change)":"#8b5cf6","Weight (gram)":"#f97316","Sub Post Office":"#b45309","Branch Post Office (optional)":"#92400e"};
 function F({ label, children }: { label: string; children: React.ReactNode }) {
   const a = FIELD_ACCENT[label];
   return <div className={a ? "border-l-[3px] pl-2" : ""} style={a ? { borderColor: a } : undefined}><label className="label !text-sm !font-semibold !mb-1.5" style={a ? { color: a } : undefined}>{label}</label>{children}</div>;

@@ -45,9 +45,11 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   const hist: any[] = (order as any).history || [];
   const createdRow = hist.find((h) => String(h.remark || "").trim() === "Order created");
   const subRow = hist.find((h) => String(h.remark || "").startsWith("Sub Post Office: "));
+  const branchRow = hist.find((h) => String(h.remark || "").startsWith("Branch Post Office: "));
   return ok({ order: { ...order, statusActivity,
     createdByName: createdRow?.addedBy?.name || createdRow?.addedByName || null,
-    subPostOffice: subRow ? String(subRow.remark).slice("Sub Post Office: ".length).trim() : null,
+    subPostOffice: subRow ? String(subRow.remark).slice("Sub Post Office: ".length).trim() || null : null,
+    branchPostOffice: branchRow ? String(branchRow.remark).slice("Branch Post Office: ".length).trim() || null : null,
     lastActivityAt: hist[0]?.createdAt || (order as any).updatedAt } });
 }
 
@@ -198,6 +200,15 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const prevName = prevSub ? String(prevSub.remark).slice("Sub Post Office: ".length).trim() : "";
     if (prevName !== b.subPostOffice.trim())
       await prisma.orderHistory.create({ data: { orderId: id, status: (data.orderStatus || cur.orderStatus), remark: "Sub Post Office: " + b.subPostOffice.trim().slice(0, 200), addedById: g.user.id, addedByName: g.user.name } });
+  }
+  // Branch Post Office (optional BO): same history-note pattern. An empty
+  // string is a real change ("- koi nahi -" selected after a BO), so it is
+  // persisted too and reads back as null in GET above.
+  if (typeof b.branchPostOffice === "string") {
+    const prevBranch = ((current as any).history || []).find((h: any) => String(h.remark || "").startsWith("Branch Post Office: "));
+    const prevName = prevBranch ? String(prevBranch.remark).slice("Branch Post Office: ".length).trim() : "";
+    if (prevName !== b.branchPostOffice.trim())
+      await prisma.orderHistory.create({ data: { orderId: id, status: (data.orderStatus || cur.orderStatus), remark: "Branch Post Office: " + b.branchPostOffice.trim().slice(0, 200), addedById: g.user.id, addedByName: g.user.name } });
   }
   if (changes.length) await prisma.orderHistory.create({ data: { orderId: id, status: (data.orderStatus || cur.orderStatus), remark: changes.join("; "), addedById: g.user.id, addedByName: g.user.name } });
   // Phase 4-A: clean status-activity log (additive; never blocks the update).

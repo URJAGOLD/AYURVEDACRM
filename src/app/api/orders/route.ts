@@ -134,7 +134,8 @@ export async function POST(req: NextRequest) {
     packageWeight: (b.packageWeight === undefined || b.packageWeight === null || b.packageWeight === "") ? null : Number(b.packageWeight),
   }});
   if (items) await replaceOrderItems(order.id, items, { id: g.user.id, name: g.user.name });
-  if (b.subPostOffice) await prisma.orderHistory.create({ data: { orderId: order.id, status: order.orderStatus, remark: "Sub Post Office: " + String(b.subPostOffice), addedById: g.user.id, addedByName: g.user.name } });
+  if (b.subPostOffice) await prisma.orderHistory.create({ data: { orderId: order.id, status: order.orderStatus, remark: "Sub Post Office: " + String(b.subPostOffice).slice(0, 200), addedById: g.user.id, addedByName: g.user.name } });
+  if (b.branchPostOffice) await prisma.orderHistory.create({ data: { orderId: order.id, status: order.orderStatus, remark: "Branch Post Office: " + String(b.branchPostOffice).slice(0, 200), addedById: g.user.id, addedByName: g.user.name } });
   await prisma.orderHistory.create({ data: { orderId: order.id, status: order.orderStatus, remark: "Order created", addedById: g.user.id, addedByName: g.user.name } });
   await audit(g.user.id, "order.create", "order", order.id);
   await syncStockForOrder(order.id, { id: g.user.id, name: g.user.name });
